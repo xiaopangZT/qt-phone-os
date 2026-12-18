@@ -1,0 +1,53 @@
+#pragma once
+
+#include <QString>
+#include <QUrl>
+
+// 系统配置（phone.conf，INI 格式）及由根目录派生的标准路径。
+//
+// 解析顺序：
+//   配置文件：显式 configPath > <rootOverride>/config/phone.conf > /opt/phone/config/phone.conf
+//   根目录：  rootOverride > 配置文件 [system] root > /opt/phone
+// 缺失或非法的取值回落到默认值，不视为错误。
+class PhoneConfig
+{
+public:
+    enum class LogLevel { Debug, Info, Warning };
+
+    static constexpr const char *DefaultRoot = "/opt/phone";
+    static constexpr int DefaultBackgroundLimit = 4;
+    static constexpr int DefaultStartupTimeoutMs = 10000;
+
+    static PhoneConfig load(const QString &configPath = QString(),
+                            const QString &rootOverride = QString());
+
+    QString configPath() const { return m_configPath; }
+    bool configFileFound() const { return m_configFileFound; }
+
+    QString root() const { return m_root; }
+    QString appsDir() const;
+    QString stagingDir() const;
+    QString dataDir() const;
+    QString logsDir() const;
+    QString cacheDir() const;
+
+    QUrl serverUrl() const { return m_serverUrl; }
+    int backgroundLimit() const { return m_backgroundLimit; }
+    int startupTimeoutMs() const { return m_startupTimeoutMs; }
+    LogLevel logLevel() const { return m_logLevel; }
+
+    // 创建根目录下的标准子目录；失败时返回 false 并写入 error。
+    bool ensureDirectories(QString *error = nullptr) const;
+
+    // 按 logLevel 设置 QLoggingCategory 过滤规则。
+    void applyLogging() const;
+
+private:
+    QString m_configPath;
+    bool m_configFileFound = false;
+    QString m_root = QString::fromLatin1(DefaultRoot);
+    QUrl m_serverUrl;
+    int m_backgroundLimit = DefaultBackgroundLimit;
+    int m_startupTimeoutMs = DefaultStartupTimeoutMs;
+    LogLevel m_logLevel = LogLevel::Info;
+};

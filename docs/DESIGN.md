@@ -1,0 +1,208 @@
+# 类手机系统 设计方案（第一阶段）
+
+> 状态：已定稿（2026-12-18）。各项决策的理由见 `docs/adr/`。
+
+## 1. 平台
+
+| 项 | 取值 |
+|---|---|
+| SoC | RK3566（Mali-G52，aarch64） |
+| OS | Buildroot，根文件系统可写，busybox tar 支持 `-z` |
+| 工具链 | `/opt/tspi-rk3566-toolchain`（GCC 13.4，`aarch64-buildroot-linux-gnu-`） |
+| CMake 工具链文件 | `/opt/tspi-rk3566-toolchain/share/buildroot/toolchainfile.cmake` |
+| Qt | 5.15.11（含 QtQuick、QuickControls2、WaylandCompositor、RemoteObjects、VirtualKeyboard） |
+| 屏幕 | 1080×1240 竖屏，电容触摸 |
+| 网络 | 由系统预先配好；以后由配网应用负责 |
+
+构建：CMake，用 `CMakePresets.json` 定义两个 preset：
+- `host`：x86_64，在 WSLg 上调试
+- `rk3566`：交叉编译
+
+板级能力（电池、背光、按键）抽象成接口，host 构建用假数据实现。
+
+## 2. 总体架构
+
+```
+┌──────────────────────────── Launcher 进程 (/opt/phone/bin/launcher) ────────────────────────────┐
+│ QML: WaylandCompositor ── 桌面 / 状态栏 / 手势条 / 多任务 / 商店页面 / 崩溃提示                   │
+│ C++: AppRegistry  PackageManager  StoreClient  AppLifecycle  SystemService(QtRO host)  Theme      │
+└───────▲──────────────────────────────▲─────────────────────────────────────────▲──────────────┘
+        │ Wayland (xdg-shell)          │ QtRemoteObjects local:phone.system        │ HTTP
+   ┌────┴─────┐                  ┌─────┴─────┐                            ┌──────┴────────┐
+   │ 应用进程 │ … (≤4 个后台)    │ libphone-sdk │                          │ FastAPI 服务器 │
+   └──────────┘                  └───────────┘                            └───────────────┘
+```
+
+- **Launcher 本身就是 Wayland 合成器**（QtWaylandCompositor + QML）。系统中不运行 Weston。
+- 板子上的 QPA 用 `eglfs`（`QT_QPA_EGLFS_INTEGRATION=eglfs_kms`）；在 PC 上 Launcher 是 WSLg 里的一个普通窗口。
+- 每个应用是独立进程，作为 Wayland 客户端运行（`QT_QPA_PLATFORM=wayland`，由 Launcher 设置 `WAYLAND_DISPLAY`）。
+
+## 3. Launcher 模块
+
+| 模块 | 职责 |
+|---|---|
+| `Theme`（QML 单例） | 颜色、圆角、尺寸、动画曲线。逻辑分辨率 1080×1240 |
+| `AppRegistry` | 扫描 `/opt/phone/apps/*/manifest.json`，提供应用列表模型；内置应用（商店）以虚拟条目注入 |
+| `PackageManager` | 下载 → 校验 SHA256 → 解压到 `apps/.staging/<id>` → 校验 manifest/arch/minSystemVersion → 原子替换 → 刷新注册表；卸载；更新 |
+| `StoreClient` | 访问服务器 REST 接口；读写 `phone.conf` 里的服务器地址 |
+| `AppLifecycle` | 用 QProcess 启动应用，把进程（pid）和 Wayland surface 对应起来；超过后台上限时按 LRU 关掉应用；处理崩溃和启动超时；记录日志 |
+| `SystemService` | QtRemoteObjects 服务端（`local:phone.system`），第一阶段只有最小接口 |
+| QML 界面 | 状态栏（时间 / 网络 / 电量占位）、多页图标网格 + 毛玻璃 Dock、底部手势条、多任务卡片、商店页面、Toast 提示 |
+
+### 3.1 交互
+
+- **回到桌面**：从底部手势条上滑。上滑后停住 → 进入多任务界面。
+- **多任务**：卡片横向排列，点卡片切回应用，上划卡片关闭应用（先 xdg close，超时后 SIGTERM，再超时 SIGKILL）。
+- **后台**：应用退到后台后继续运行，上限可配置（默认 4 个），超出时关掉最久未使用的。
+- **再次点击图标**：如果应用已在运行，切回它已有的窗口，不会启动第二个实例。
+- **崩溃**：移除窗口，回到桌面，弹出“xxx 已停止运行”。stdout/stderr 写入 `/opt/phone/logs/<id>.log`（单文件上限 1 MiB，只保留一份滚动旧文件）。
+- **启动超时**：启动后 10 秒内没有创建窗口 → 判定启动失败，杀掉进程并提示。
+- **卸载**：长按图标 → 卸载。商店里可以对应用做更新和卸载。
+
+### 3.2 视觉
+
+类 iOS 的设计语言：圆角图标网格、毛玻璃 Dock、弹性动画。图标、壁纸、字体都用自制或开源素材，不使用 Apple 的素材。
+
+## 4. 应用模型
+
+### 4.1 包格式 `.tpk`（即 tar.gz）
+
+```
+manifest.json
+icon.png
+bin/<exec>
+lib/           (可选，应用私有 .so，启动时加入 LD_LIBRARY_PATH)
+res/           (可选)
+```
+
+### 4.2 manifest.json
+
+```json
+{
+  "id": "com.xpang.hello",
+  "name": "Hello",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "exec": "bin/hello",
+  "icon": "icon.png",
+  "arch": "aarch64",
+  "minSystemVersion": 1,
+  "description": "示例应用"
+}
+```
+
+- `id`：反向域名格式，同时也是安装子目录的名字。只允许 `[a-z0-9_.]`。
+- `arch`：`aarch64` 或 `x86_64`。
+- `versionCode`：整数，商店判断是否有更新只看它。
+- 预留字段（第一阶段忽略）：`permissions`、`signature`。
+
+### 4.3 设备上的目录布局
+
+```
+/opt/phone/
+  bin/launcher
+  lib/libphone-sdk.so
+  qml/                 # SDK 共享 QML 组件
+  config/phone.conf    # 服务器地址、后台上限、日志级别…
+  apps/<id>/           # 应用程序本体（更新时整体替换）
+  apps/.staging/       # 安装过程中的临时目录
+  data/<id>/           # 应用数据（更新时保留，卸载时删除）
+  logs/<id>.log
+  cache/downloads/
+```
+
+### 4.4 应用的运行环境
+
+Launcher 启动应用时设置以下环境变量：
+
+| 变量 | 值 |
+|---|---|
+| `WAYLAND_DISPLAY` | Launcher 创建的 socket |
+| `QT_QPA_PLATFORM` | `wayland` |
+| `QT_IM_MODULE` | `qtvirtualkeyboard` |
+| `PHONE_APP_ID` | 应用 ID |
+| `PHONE_APP_DIR` | `/opt/phone/apps/<id>` |
+| `PHONE_APP_DATA` | `/opt/phone/data/<id>` |
+| `LD_LIBRARY_PATH` | 依次为 `<app>/lib`、`/opt/phone/lib` |
+| `QML2_IMPORT_PATH` | `/opt/phone/qml` |
+
+工作目录是 `PHONE_APP_DIR`。应用链接系统里的 Qt 5.15，不自带 Qt 库。
+
+### 4.5 libphone-sdk
+
+- 封装 QtRemoteObjects 客户端（`.rep` 接口），第一阶段只有：
+  - `requestHome()`
+  - `launchApp(id)`
+  - `showToast(text)`
+  - 系统信息（系统版本、server URL 只读）
+- `PhoneApp.cmake`：
+  - `phone_add_app(<target> MANIFEST … ICON …)` → 生成 `phone_package` 和 `upload` 两个目标
+  - 实际打包和上传由 `tools/phonepkg.py` 完成，它也可以单独运行
+- 共享 QML 组件：AppWindow、导航栏样式、软键盘配置。
+
+## 5. 服务器（`server/`，FastAPI）
+
+- 存储：元数据放 SQLite，包文件放在 `storage/<id>/<versionCode>/<arch>.tpk`。每个应用保留最近 5 个版本。
+- 接口：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/v1/apps?arch=aarch64` | 每个应用的最新版本：manifest 字段 + size + sha256 + iconUrl |
+| GET | `/api/v1/apps/{id}` | 应用详情与版本历史 |
+| GET | `/api/v1/apps/{id}/icon` | 图标 |
+| GET | `/api/v1/apps/{id}/download?arch=&versionCode=` | 下载包（不传 versionCode 时下载最新版） |
+| POST | `/api/v1/apps` | multipart 上传 `.tpk`，需要 `Authorization: Bearer <token>`；服务端解析 manifest；versionCode 重复时拒绝，`?force=1` 可以覆盖 |
+| DELETE | `/api/v1/apps/{id}[/{versionCode}]` | 下架，需要 token |
+
+- 安全：只在局域网使用，SHA256 做完整性校验，上传要求 token；协议里预留 `signature` 字段。
+- 设备端：只在商店里手动刷新和更新，不做推送。
+
+## 6. 开发工作流
+
+```bash
+cmake --preset rk3566 && cmake --build --preset rk3566 --target upload   # 应用：编译 + 打包 + 上传
+# 板子上：商店 → 刷新 → 安装/更新
+```
+
+PC 仿真：
+
+```bash
+cmake --preset host && cmake --build --preset host
+./build-host/launcher/launcher --scale 0.6   # WSLg 窗口，逻辑分辨率 1080×1240，鼠标当触摸
+```
+
+服务器同时提供 x86_64 和 aarch64 两种包。
+
+## 7. 部署
+
+- `deploy/S50phone`：禁用 Weston 的启动脚本，设置 `XDG_RUNTIME_DIR` 和 eglfs 相关环境变量，然后在守护循环里运行 Launcher，崩溃后 1 秒自动重启。
+- `deploy/phone.conf`：默认配置。
+- `deploy/eglfs-kms.json`：关闭硬件光标，并把输出固定为 DSI1 1080×1240。
+- **Weston 不能开机自启**：`/etc/init.d/S49weston` 的权限设为 644。busybox 的 `chmod -x` 去不掉组和其他用户的执行位，所以要直接设成 644。
+- **不要强制重设显示模式**：不设置 `QT_QPA_EGLFS_ALWAYS_SET_MODE`。
+  - 原因：tspi 的 DSI 面板一旦被关闭（CRTC disable）后再打开，就会一直黑屏，只有重启能恢复。开机时 U-Boot 和内核已经点亮了面板，Launcher 必须直接接管，中途不能有任何进程把 CRTC 关掉，Weston 退出时就会这么做。
+  - 已验证：Launcher 被 SIGKILL 或 SIGTERM 杀掉，以及执行 `S50phone restart` 时，都不会触发 CRTC 关闭。
+- 以后可以把它们整理成 Buildroot overlay。
+
+## 8. 仓库结构
+
+```
+launcher/    合成器 + 桌面 + 商店 + 包管理（resources/ 存放主题素材）
+sdk/         libphone-sdk、PhoneApp.cmake、共享 QML、.rep
+server/      FastAPI 服务
+tools/       phonepkg.py
+apps/hello/  示例应用（验证整条流程）
+deploy/      init 脚本、默认配置
+docs/        本文档 + adr/
+```
+
+## 9. 第一阶段范围
+
+**包含**：桌面（多页图标网格 + Dock + 状态栏）、商店（浏览 / 安装 / 更新 / 卸载）、生命周期（启动 / 回桌面 / 后台保活 / 多任务 / 崩溃处理）、hello 示例、服务器、打包工具、部署脚本。
+
+**暂不包含**：锁屏、通知中心、设置、配网、签名校验、系统级软键盘、推送式热更新。
+
+## 10. 参考
+
+- `/home/xiaopangxianren/Projects/C_C++/qt-comprehensive-case-study`：可以复用的部分有一个应用一个进程、QtRemoteObjects 的 `.rep` 写法、应用模板、单实例锁和 init 脚本。要换掉的部分有静态的 `.cfg` 注册表和用 `pidof` 防重复启动。
+- 合成器写法可参考 Qt 官方 `qtwayland/examples/wayland`（尤其是 `pure-qml` 和 `multi-output`）、Nemo Mobile / Lipstick 以及 AsteroidOS。

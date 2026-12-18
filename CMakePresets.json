@@ -1,0 +1,35 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "host",
+      "displayName": "x86_64 host (WSLg simulation)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-host",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PHONE_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "rk3566",
+      "displayName": "RK3566 Buildroot cross build",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-rk3566",
+      "toolchainFile": "/opt/tspi-rk3566-toolchain/share/buildroot/toolchainfile.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PHONE_BUILD_TESTS": "OFF",
+        "CMAKE_INSTALL_PREFIX": "/opt/phone"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "host", "configurePreset": "host" },
+    { "name": "rk3566", "configurePreset": "rk3566" }
+  ],
+  "testPresets": [
+    { "name": "host", "configurePreset": "host", "output": { "outputOnFailure": true } }
+  ]
+}

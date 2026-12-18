@@ -1,0 +1,8 @@
+<RCC>
+    <qresource prefix="/">
+        <file>main.qml</file>
+        <file>Wallpaper.qml</file>
+        <file>Theme.qml</file>
+        <file>qmldir</file>
+    </qresource>
+</RCC>

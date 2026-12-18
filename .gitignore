@@ -1,0 +1,12 @@
+/build-*/
+/out/
+*.user
+CMakeUserPresets.json
+.cache/
+__pycache__/
+*.pyc
+.venv/
+/server/storage/
+/server/*.db
+*.tpk
+/compile_commands.json
