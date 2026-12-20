@@ -50,6 +50,13 @@
 - 宿主机上没有 Qt5 RemoteObjects 的 apt 包，工单 08 需要从源码编译它。
 - 应用启动时打印 `qtvirtualkeyboard currently is not supported at client-side` 只是警告，可以忽略（ADR 0008）。
 
+## 服务器与打包（`server/`、`tools/phonepkg.py`）
+
+- Python 环境用 uv 管理，在 `server/` 下执行 `uv sync`；测试是 `cd server && uv run pytest`。
+- 启动：`PHONE_SERVER_TOKEN=<token> server/run.sh`，默认监听 8000。其他配置见 `server/README.md`。
+- 上传：设置环境变量 `PHONE_UPLOAD_TOKEN`，然后 `cmake --build --preset rk3566 --target upload`。token 不能写进仓库或 CMake 缓存。
+- `tools/tpk.py` 是包格式的唯一 Python 实现，规则要和 `launcher/core/appmanifest.cpp` 保持一致。
+
 ## Agent skills
 
 ### Issue tracker

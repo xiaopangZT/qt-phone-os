@@ -1,0 +1,23 @@
+[project]
+name = "phone-server"
+version = "0.1.0"
+description = "类手机系统的应用商店服务器"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.168.3",
+    "python-multipart>=0.0.37",
+    "uvicorn>=0.58.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = [".", "../tools"]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=9.2.0",
+]
