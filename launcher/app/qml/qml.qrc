@@ -9,6 +9,7 @@
         <file>StorePage.qml</file>
         <file>ConfirmDialog.qml</file>
         <file>MultitaskView.qml</file>
+        <file>Toast.qml</file>
         <file>icons/store.svg</file>
         <file>qmldir</file>
     </qresource>

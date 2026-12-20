@@ -27,11 +27,11 @@ class TestAppLifecycle : public QObject
     }
 
     // 用指定的后台上限重建 AppLifecycle。
-    void useBackgroundLimit(int limit, int stepTimeoutMs = 3000)
+    void useBackgroundLimit(int limit, int stepTimeoutMs = 3000, int startupTimeoutMs = 10000)
     {
         const QString conf = QDir(m_tmp.path()).filePath("limit.conf");
-        writeFile(conf, QString("[lifecycle]\nbackgroundLimit=%1\ncloseTimeoutMs=%2\ntermTimeoutMs=%2\n")
-                            .arg(limit).arg(stepTimeoutMs).toUtf8());
+        writeFile(conf, QString("[lifecycle]\nbackgroundLimit=%1\ncloseTimeoutMs=%2\ntermTimeoutMs=%2\nstartupTimeoutMs=%3\n")
+                            .arg(limit).arg(stepTimeoutMs).arg(startupTimeoutMs).toUtf8());
         m_config = PhoneConfig::load(conf, m_tmp.path());
         QCOMPARE(m_config.backgroundLimit(), limit);
         delete m_lifecycle;
@@ -298,6 +298,25 @@ private slots:
         QTest::qWait(50);
         QCOMPARE(m_launcher->killed.size(), 1);  // 没有再对 alpha 走一遍停止流程
         QCOMPARE(m_launcher->terminated.size(), 1);
+    }
+
+    void windowArrivingAfterStartupTimeoutIsIgnored()
+    {
+        useBackgroundLimit(4, 3000, 20);
+        QSignalSpy failed(m_lifecycle, &AppLifecycle::launchFailed);
+        QSignalSpy crashed(m_lifecycle, &AppLifecycle::appCrashed);
+        m_lifecycle->launch("com.example.alpha");
+        const qint64 pid = m_lifecycle->pidOf("com.example.alpha");
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(m_launcher->terminated, QVector<qint64>({ pid }));
+
+        QObject window;  // 被杀之前窗口才出现
+        m_lifecycle->windowCreated(pid, &window);
+        QCOMPARE(m_lifecycle->foregroundAppId(), QString());
+
+        m_launcher->finish(pid, 0, true);  // 被 SIGTERM 终止
+        QCOMPARE(crashed.count(), 0);
+        QVERIFY(!m_lifecycle->isRunning("com.example.alpha"));
     }
 
     void appStillStartingIsNotCountedAsBackground()

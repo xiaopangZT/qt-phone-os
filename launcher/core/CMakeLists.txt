@@ -4,6 +4,7 @@ add_library(phonecore STATIC
   appmanifest.h appmanifest.cpp
   appregistry.h appregistry.cpp
   processlauncher.h processlauncher.cpp
+  rotatinglog.h rotatinglog.cpp
   applifecycle.h applifecycle.cpp
   tarindex.h tarindex.cpp
   packageinstaller.h packageinstaller.cpp

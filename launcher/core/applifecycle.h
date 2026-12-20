@@ -52,6 +52,7 @@ public:
     LaunchSpec launchSpecFor(const QString &appId) const;
 
     // 已在运行：有窗口则切到前台；否则启动进程，出窗口后切到前台。
+    // startupTimeoutMs 内没出窗口：发 launchFailed(appId, "timeout")，再按 stop() 停掉进程。
     // 停止过程中、或被 setLaunchBlocked 锁住时返回 false。
     Q_INVOKABLE bool launch(const QString &appId);
     Q_INVOKABLE void goHome();
@@ -72,6 +73,8 @@ signals:
     void runningAppsChanged();
     void launchFailed(const QString &appId, const QString &reason);
     void appExited(const QString &appId, int exitCode, bool crashed);
+    // 异常退出（非零退出码或被信号终止），且不是 Launcher 主动停止的。
+    void appCrashed(const QString &appId);
     // 请合成器关闭窗口（xdg_toplevel.close）。window 是 windowCreated() 传入的对象。
     void closeRequested(QObject *window);
     void appStopped(const QString &appId);
@@ -87,6 +90,8 @@ private:
     void setForeground(const QString &appId);
     void touch(const QString &appId);
     void enforceBackgroundLimit();
+    void cancelStartupTimer(const QString &appId);
+    void onStartupTimeout(const QString &appId);
     void onProcessFinished(qint64 pid, int exitCode, bool crashed);
     void onWindowDestroyed(QObject *window);
 
@@ -98,6 +103,7 @@ private:
     QHash<QString, Running> m_running;
     QHash<QString, QTimer *> m_stopping;
     QSet<QString> m_blocked;
+    QHash<QString, QTimer *> m_startTimers;  // 启动后等窗口；超时判定启动失败
     QSet<QString> m_unkillable;  // SIGKILL 后仍不退出、已放弃等待的应用：不再参与后台淘汰
     QString m_foreground;
     QStringList m_recent;  // 最近使用的在前

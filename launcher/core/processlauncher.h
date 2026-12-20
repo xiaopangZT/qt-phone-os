@@ -6,6 +6,7 @@
 #include <QStringList>
 
 class QProcess;
+class RotatingLog;
 
 struct LaunchSpec
 {
@@ -13,6 +14,8 @@ struct LaunchSpec
     QStringList arguments;
     QString workingDirectory;
     QProcessEnvironment environment;
+    // 非空时 stdout、stderr 合并写入这个文件（按 RotatingLog 滚动）；为空则转发到启动器自己的输出。
+    QString logFile;
 };
 
 // 启动应用进程的接口。生产环境用 QProcessLauncher，测试中替换为假实现。
@@ -39,10 +42,12 @@ class QProcessLauncher : public ProcessLauncher
 
 public:
     using ProcessLauncher::ProcessLauncher;
+    ~QProcessLauncher() override;
     qint64 start(const LaunchSpec &spec, QString *error) override;
     void terminate(qint64 pid) override;
     void kill(qint64 pid) override;
 
 private:
     QHash<qint64, QProcess *> m_processes;
+    QHash<qint64, RotatingLog *> m_logs;
 };

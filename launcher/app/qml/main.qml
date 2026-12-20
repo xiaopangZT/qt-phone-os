@@ -129,6 +129,11 @@ WaylandCompositor {
                     onAccepted: packageManager.uninstall(screen.pendingUninstall)
                 }
 
+                Toast {
+                    id: toast
+                    z: 20
+                }
+
                 // 桌面上也显示：上滑停住可以进入多任务
                 GestureBar {
                     anchors.left: parent.left
@@ -141,9 +146,17 @@ WaylandCompositor {
         }
     }
 
-    // 停止应用（更新、卸载前）：先礼貌地请它关窗口
+    function appName(appId) {
+        const info = appRegistry.get(appId)
+        return info.name || appId
+    }
+
+    // 停止应用（更新、卸载前）：先礼貌地请它关窗口。崩溃、启动失败弹 Toast。
+    // 崩溃的应用窗口随客户端断开自动销毁，前台应用崩溃时 AppLifecycle 已回到桌面。
     Connections {
         target: appLifecycle
+        function onAppCrashed(appId) { toast.show("“" + compositor.appName(appId) + "”已停止运行") }
+        function onLaunchFailed(appId, reason) { toast.show("“" + compositor.appName(appId) + "”启动失败") }
         function onCloseRequested(window) {
             if (window && window.toplevel)
                 window.toplevel.sendClose()

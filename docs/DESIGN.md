@@ -56,8 +56,8 @@
 - **多任务**：卡片横向排列，最近使用的在最左，卡片显示应用窗口的实时画面（同一 surface 的第二个 `WaylandQuickItem`，不接收输入）。点卡片切回应用，上划卡片关闭应用（先 xdg close，超时后 SIGTERM，再超时 SIGKILL），点空白处回到桌面。内置商店不出现在多任务里。手势条在桌面上也显示，桌面上也能进入多任务。
 - **后台**：应用退到后台后继续运行，上限可配置（`[lifecycle] backgroundLimit`，默认 4 个，不含前台应用和还没出窗口的应用），超出时关掉最久未使用的。
 - **再次点击图标**：如果应用已在运行，切回它已有的窗口，不会启动第二个实例。
-- **崩溃**：移除窗口，回到桌面，弹出“xxx 已停止运行”。stdout/stderr 写入 `/opt/phone/logs/<id>.log`（单文件上限 1 MiB，只保留一份滚动旧文件）。
-- **启动超时**：启动后 10 秒内没有创建窗口 → 判定启动失败，杀掉进程并提示。
+- **崩溃**：非零退出码或被信号终止，而且不是 Launcher 主动停止的（上划关闭、LRU 淘汰、更新卸载、启动超时），就算崩溃。处理方式：移除窗口，回到桌面，弹出 Toast“xxx 已停止运行”；后台应用崩溃也提示。stdout/stderr 由 Launcher 从管道读出，写入 `/opt/phone/logs/<id>.log`（单文件上限 1 MiB，只保留一份滚动旧文件 `.log.1`，每次启动和退出都写一行 `===` 记录）。
+- **启动超时**：启动后 `[lifecycle] startupTimeoutMs`（默认 10 秒）内没有创建窗口 → 判定启动失败，SIGKILL 杀掉进程，弹出 Toast“xxx 启动失败”。
 - **卸载**：长按图标 → 卸载。商店里可以对应用做更新和卸载。
 
 ### 3.2 视觉
@@ -95,6 +95,7 @@ res/           (可选)
 - `id`：反向域名格式，同时也是安装子目录的名字。只允许 `[a-z0-9_.]`。
 - `arch`：`aarch64` 或 `x86_64`。
 - `versionCode`：整数，商店判断是否有更新只看它。
+- `exec`：Launcher 按 pid 把 Wayland 窗口对应到应用，所以 exec 启动的进程必须就是创建窗口的进程。如果用包装脚本，最后要用 `exec` 替换成真正的程序，否则窗口会被忽略，并在启动超时后被判定为启动失败。
 - 预留字段（第一阶段忽略）：`permissions`、`signature`。
 
 ### 4.3 设备上的目录布局
@@ -140,7 +141,7 @@ Launcher 启动应用时设置以下环境变量：
   - `phone_add_app(<target> MANIFEST … ICON …)` → 生成 `phone_package` 和 `upload` 两个目标
   - 实际打包和上传由 `tools/phonepkg.py` 完成，它也可以单独运行
 - 共享 QML 组件（`import Phone.Sdk 1.0`，编进 SDK 的 qrc）：AppWindow（内置 InputPanel 软键盘；内容区避开底部手势条和键盘，键盘停在手势条上方）。
-- SDK 默认设置 `QSG_RENDER_LOOP=basic`（ADR 0009），并安装崩溃处理函数：致命信号时把调用栈写到 stderr（进 Launcher 日志），再按原信号退出。
+- SDK 默认设置 `QSG_RENDER_LOOP=basic`（ADR 0009），并安装崩溃处理函数：致命信号时把调用栈写到 stderr（进 `logs/<id>.log`），再按原信号退出。
 - SDK 用静态库：应用除系统 Qt 外不依赖任何共享库，host 仿真也无需部署 SDK。
 
 ## 5. 服务器（`server/`，FastAPI）

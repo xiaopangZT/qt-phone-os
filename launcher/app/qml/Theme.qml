@@ -46,6 +46,14 @@ QtObject {
     readonly property int storeIconSize: 140
     readonly property int storeRowHeight: 200
 
+    // Toast
+    readonly property int toastTopMargin: 96
+    readonly property int toastSideMargin: 48
+    readonly property int toastPadding: 28
+    readonly property int toastFontSize: 32
+    readonly property int toastMs: 2500
+    readonly property color toastBackground: "#e61c1c1e"
+
     readonly property int animFast: 150
     readonly property int animNormal: 280
 }

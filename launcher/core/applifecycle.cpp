@@ -111,6 +111,7 @@ LaunchSpec AppLifecycle::launchSpecFor(const QString &appId) const
     spec.program = QDir(appDir).filePath(entry->manifest.exec);
     spec.workingDirectory = appDir;
     spec.environment = env;
+    spec.logFile = QDir(m_config.logsDir()).filePath(appId + QStringLiteral(".log"));
     return spec;
 }
 
@@ -145,6 +146,11 @@ bool AppLifecycle::launch(const QString &appId)
     }
     qCInfo(lcLifecycle) << "launched" << appId << "pid" << pid;
     m_running.insert(appId, Running { pid, nullptr });
+    auto *timer = new QTimer(this);
+    timer->setSingleShot(true);
+    connect(timer, &QTimer::timeout, this, [this, appId] { onStartupTimeout(appId); });
+    timer->start(m_config.startupTimeoutMs());
+    m_startTimers.insert(appId, timer);
     touch(appId);
     return true;
 }
@@ -217,6 +223,11 @@ void AppLifecycle::windowCreated(qint64 pid, QObject *window)
         qCWarning(lcLifecycle) << "window from unknown client pid" << pid << "ignored";
         return;
     }
+    if (m_stopping.contains(appId)) {
+        qCInfo(lcLifecycle) << "window from stopping app" << appId << "ignored";
+        return;
+    }
+    cancelStartupTimer(appId);
     Running &r = m_running[appId];
     r.window = window;
     connect(window, &QObject::destroyed, this, &AppLifecycle::onWindowDestroyed, Qt::UniqueConnection);
@@ -280,6 +291,9 @@ void AppLifecycle::onProcessFinished(qint64 pid, int exitCode, bool crashed)
     if (appId.isEmpty())
         return;
     qCInfo(lcLifecycle) << appId << "exited, code" << exitCode << (crashed ? "(crashed)" : "");
+    const bool expected = m_stopping.contains(appId) || m_unkillable.contains(appId);
+    cancelStartupTimer(appId);
+    const bool abnormal = crashed || exitCode != 0;
     m_running.remove(appId);
     m_unkillable.remove(appId);
     if (m_recent.removeOne(appId))
@@ -287,10 +301,31 @@ void AppLifecycle::onProcessFinished(qint64 pid, int exitCode, bool crashed)
     if (m_foreground == appId)
         setForeground(QString());
     emit appExited(appId, exitCode, crashed);
+    if (abnormal && !expected) {
+        qCWarning(lcLifecycle) << appId << "crashed";
+        emit appCrashed(appId);
+    }
     if (QTimer *timer = m_stopping.take(appId)) {
         timer->deleteLater();
         emit appStopped(appId);
     }
+}
+
+void AppLifecycle::cancelStartupTimer(const QString &appId)
+{
+    if (QTimer *timer = m_startTimers.take(appId))
+        timer->deleteLater();
+}
+
+void AppLifecycle::onStartupTimeout(const QString &appId)
+{
+    cancelStartupTimer(appId);
+    const qint64 pid = pidOf(appId);
+    if (pid <= 0 || m_stopping.contains(appId))
+        return;
+    qCWarning(lcLifecycle) << appId << "created no window within" << m_config.startupTimeoutMs() << "ms, stopping";
+    emit launchFailed(appId, QStringLiteral("timeout"));
+    stop(appId);  // 没有窗口：SIGTERM → SIGKILL → 放弃等待
 }
 
 void AppLifecycle::onWindowDestroyed(QObject *window)
