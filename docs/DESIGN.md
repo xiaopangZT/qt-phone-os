@@ -46,10 +46,10 @@
 | `AppRegistry` | 扫描 `/opt/phone/apps/*/manifest.json`，提供应用列表模型；内置应用（商店，id `system.store`）以虚拟条目注入，安装目录里占用内置 id 的应用被忽略 |
 | `PackageInstaller` | 下载到 `cache/downloads` → 校验 SHA256 → 读 tar 头检查路径和链接 → 解压到 `apps/.staging/<id>` → 校验 manifest（id/arch/minSystemVersion/versionCode/exec）→ 原子替换（已有旧版本时先挪开，失败挪回）→ 刷新注册表。卸载、更新见工单 05 |
 | `PackageManager` | 安装、更新、卸载的入口：要动的应用在运行时先经 `AppLifecycle::stop()` 停掉（xdg close → SIGTERM → SIGKILL，超时见 `phone.conf`），操作期间禁止启动它；卸载删除 `apps/<id>` 和 `data/<id>` |
-| `StoreClient` | 访问服务器 REST 接口，作为商店页面的模型（安装状态、进度、失败原因）；服务器地址来自 `phone.conf` 的 `[store] serverUrl` |
+| `StoreClient` | 访问服务器 REST 接口，作为商店页面的模型（安装状态、进度、失败原因）；服务器地址来自 `phone.conf` 的 `[store] serverUrl`。商店设置页经 `saveServerUrl()` 修改地址：校验（`PhoneConfig::normalizeServerUrl`，可省略 `http://`）→ 只改写 phone.conf 里那一行（注释保留）→ 清空列表并从新地址刷新 → 同步给系统服务的 `serverUrl`。`testConnection()` 用未保存的地址请求列表接口 |
 | `AppLifecycle` | 用 QProcess 启动应用，把进程（pid）和 Wayland surface 对应起来；维护最近使用顺序，对 QML 暴露 `runningApps` / `runningWindows`（多任务卡片的数据源，停止中的不列出）；后台应用（有窗口、非前台、非停止中）超过上限时按 LRU 停掉；处理崩溃和启动超时；记录日志 |
 | `SystemService` | QtRemoteObjects 服务端（`local:phone.system`），接口见 `sdk/ipc/phonesystem.rep`：`requestHome`、`launchApp` 只接受前台应用的调用；`showToast` 任何应用都可以调用；系统信息是只读属性。内置应用的打开、回桌面、Toast 通过信号交给界面处理。只在找到 QtRemoteObjects 时编译（宿主机没有） |
-| QML 界面 | 状态栏（时间 / 网络 / 电量，只在桌面、商店、多任务上显示；没有电池时显示插头）、多页图标网格（左右翻页 + 页码点）、毛玻璃 Dock（`[desktop] dock` 配置，默认是商店，Dock 里的应用不在网格里重复出现）、底部手势条、多任务卡片、商店页面、Toast 提示 |
+| QML 界面 | 状态栏（时间 / 网络 / 电量，只在桌面、商店、多任务上显示；没有电池时显示插头）、多页图标网格（左右翻页 + 页码点）、毛玻璃 Dock（`[desktop] dock` 配置，默认是商店，Dock 里的应用不在网格里重复出现）、底部手势条、多任务卡片、商店页面（含设置子页：服务器地址）、Toast 提示、软键盘（Launcher 自己的输入框用，Loader 加载 `KeyboardPanel.qml`，缺键盘依赖时不影响桌面） |
 
 ### 3.1 交互
 

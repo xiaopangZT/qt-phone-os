@@ -2,6 +2,7 @@
 
 #include "appmanifest.h"
 #include "appregistry.h"
+#include "phoneconfig.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -17,10 +18,10 @@ namespace {
 constexpr int ListTimeoutMs = 10000;
 }
 
-StoreClient::StoreClient(const QUrl &serverUrl, const QString &arch, AppRegistry *registry,
+StoreClient::StoreClient(PhoneConfig *config, const QString &arch, AppRegistry *registry,
                          PackageManager *packages, QNetworkAccessManager *nam, QObject *parent)
     : QAbstractListModel(parent)
-    , m_serverUrl(serverUrl)
+    , m_config(config)
     , m_arch(arch)
     , m_registry(registry)
     , m_packages(packages)
@@ -64,21 +65,79 @@ void StoreClient::refresh()
 {
     if (m_reply)
         return;
-    if (!m_serverUrl.isValid() || m_serverUrl.isEmpty()) {
-        setError(QStringLiteral("未配置服务器地址（phone.conf 的 [store] serverUrl）"));
+    const QUrl server = m_config->serverUrl();
+    if (!server.isValid() || server.isEmpty()) {
+        setError(QStringLiteral("未配置服务器地址（商店设置或 phone.conf 的 [store] serverUrl）"));
         return;
     }
-    QString base = m_serverUrl.toString();
+    m_reply = m_nam->get(listRequest(server));
+    connect(m_reply, &QNetworkReply::finished, this, &StoreClient::onListReply);
+    emit loadingChanged();
+}
+
+QNetworkRequest StoreClient::listRequest(const QUrl &server) const
+{
+    QString base = server.toString();
     while (base.endsWith(QLatin1Char('/')))
         base.chop(1);
     QUrl url(base + QStringLiteral("/api/v1/apps"));
     url.setQuery(QUrlQuery { { QStringLiteral("arch"), m_arch } });
-
     QNetworkRequest req(url);
     req.setTransferTimeout(ListTimeoutMs);
-    m_reply = m_nam->get(req);
-    connect(m_reply, &QNetworkReply::finished, this, &StoreClient::onListReply);
-    emit loadingChanged();
+    return req;
+}
+
+bool StoreClient::parseList(QNetworkReply *reply, QJsonArray *list, QString *error)
+{
+    if (reply->error() != QNetworkReply::NoError) {
+        *error = QStringLiteral("无法连接服务器：%1").arg(reply->errorString());
+        return false;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+    if (!doc.isArray()) {
+        *error = QStringLiteral("服务器返回的数据格式不对");
+        return false;
+    }
+    *list = doc.array();
+    return true;
+}
+
+void StoreClient::testConnection(const QString &text)
+{
+    if (m_testReply) {
+        QNetworkReply *old = m_testReply;
+        m_testReply = nullptr;
+        old->disconnect(this);
+        old->abort();
+        old->deleteLater();
+        emit testingChanged();
+    }
+    QString error;
+    const QUrl url = PhoneConfig::normalizeServerUrl(text, &error);
+    if (url.isEmpty()) {
+        emit connectionTested(false, error);
+        return;
+    }
+    m_testReply = m_nam->get(listRequest(url));
+    connect(m_testReply, &QNetworkReply::finished, this, &StoreClient::onTestReply);
+    emit testingChanged();
+}
+
+void StoreClient::onTestReply()
+{
+    QNetworkReply *reply = m_testReply;
+    m_testReply = nullptr;
+    reply->deleteLater();
+    emit testingChanged();
+
+    QJsonArray list;
+    QString error;
+    if (!parseList(reply, &list, &error)) {
+        qCInfo(lcStore) << "connection test failed:" << reply->url().toString() << error;
+        emit connectionTested(false, error);
+        return;
+    }
+    emit connectionTested(true, QStringLiteral("连接成功，%1 个应用").arg(list.size()));
 }
 
 void StoreClient::onListReply()
@@ -88,20 +147,17 @@ void StoreClient::onListReply()
     reply->deleteLater();
     emit loadingChanged();
 
-    if (reply->error() != QNetworkReply::NoError) {
-        qCWarning(lcStore) << "list failed:" << reply->errorString();
-        setError(QStringLiteral("无法连接服务器：%1").arg(reply->errorString()));
-        return;
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-    if (!doc.isArray()) {
-        setError(QStringLiteral("服务器返回的数据格式不对"));
+    QJsonArray list;
+    QString error;
+    if (!parseList(reply, &list, &error)) {
+        qCWarning(lcStore) << "list failed:" << error;
+        setError(error);
         return;
     }
 
     QVector<Item> items;
     const QUrl base = reply->url();
-    for (const QJsonValue &v : doc.array()) {
+    for (const QJsonValue &v : list) {
         const QJsonObject o = v.toObject();
         Item item;
         item.ref.appId = o.value(QLatin1String("id")).toString();
@@ -137,6 +193,47 @@ void StoreClient::onListReply()
         emit countChanged();
     setError(QString());
     qCInfo(lcStore) << "store list:" << m_items.size() << "apps from" << base.toString();
+}
+
+QString StoreClient::serverUrlText() const
+{
+    return m_config->serverUrl().toString();
+}
+
+QString StoreClient::saveServerUrl(const QString &text)
+{
+    QString error;
+    const QUrl url = PhoneConfig::normalizeServerUrl(text, &error);
+    if (url.isEmpty())
+        return error;
+    // 切换会清空列表，安装进度和结果就没处报告了
+    for (const Item &item : qAsConst(m_items)) {
+        if (m_packages->isBusy(item.ref.appId))
+            return QStringLiteral("有应用正在安装或更新，请完成后再修改");
+    }
+    if (!m_config->saveServerUrl(url, &error)) {
+        qCWarning(lcStore) << "save server url failed:" << error;
+        return QStringLiteral("保存失败：%1").arg(error);
+    }
+    qCInfo(lcStore) << "server url set to" << url.toString();
+    if (m_reply) {  // 旧地址的请求作废
+        QNetworkReply *old = m_reply;
+        m_reply = nullptr;
+        old->disconnect(this);
+        old->abort();
+        old->deleteLater();
+        emit loadingChanged();
+    }
+    if (!m_items.isEmpty()) {
+        beginResetModel();
+        m_items.clear();
+        endResetModel();
+        emit countChanged();
+    }
+    setError(QString());
+    emit serverUrlChanged();
+    refresh();
+    return QString();
 }
 
 bool StoreClient::install(const QString &appId)

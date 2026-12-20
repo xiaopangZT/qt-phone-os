@@ -96,6 +96,99 @@ private slots:
         QCOMPARE(cfg.backgroundLimit(), 2);
     }
 
+    void normalizeServerUrl_data()
+    {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("expected");  // 空表示非法
+        QTest::newRow("full") << "http://192.168.31.10:8000" << "http://192.168.31.10:8000";
+        QTest::newRow("no scheme") << "192.168.31.10:8000" << "http://192.168.31.10:8000";
+        QTest::newRow("host only") << "store.lan" << "http://store.lan";
+        QTest::newRow("https trailing slash") << " https://store.lan/ " << "https://store.lan";
+        QTest::newRow("path kept") << "http://h:8000/phone//" << "http://h:8000/phone";
+        QTest::newRow("empty") << "" << "";
+        QTest::newRow("ftp") << "ftp://h" << "";
+        QTest::newRow("no host") << "http://" << "";
+        QTest::newRow("bad port") << "http://h:99999" << "";
+        QTest::newRow("query") << "http://h/?a=1" << "";
+        QTest::newRow("fragment") << "http://h/#x" << "";
+        QTest::newRow("userinfo") << "http://u:p@h" << "";
+        QTest::newRow("space in host") << "http://a b" << "";
+        QTest::newRow("encoded space") << "http://h/my%20store" << "http://h/my%20store";
+        QTest::newRow("comma") << "http://h/a,b" << "";  // INI 里会被 QSettings 读成列表
+        QTest::newRow("semicolon") << "http://h/a;b" << "";  // INI 里是注释
+    }
+
+    void normalizeServerUrl()
+    {
+        QFETCH(QString, input);
+        QFETCH(QString, expected);
+        QString error;
+        const QUrl url = PhoneConfig::normalizeServerUrl(input, &error);
+        QCOMPARE(url.toString(QUrl::FullyEncoded), expected);
+        QCOMPARE(error.isEmpty(), !expected.isEmpty());
+    }
+
+    static QByteArray readFile(const QString &path)
+    {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+
+    void saveServerUrlRoundTripsAndKeepsEverythingElse()
+    {
+        QTemporaryDir tmp;
+        const QString conf = tmp.filePath("phone.conf");
+        const QByteArray before =
+            "; 注释\n[system]\nlogLevel=debug\n\n[store]\n; 商店服务器\nserverUrl = http://old:8000\n"
+            "[other]\nserverUrl=http://untouched\n";
+        writeFile(conf, before);
+        PhoneConfig cfg = PhoneConfig::load(conf);
+
+        QString err;
+        QVERIFY2(cfg.saveServerUrl(QUrl("http://192.168.31.10:8000"), &err), qPrintable(err));
+        QCOMPARE(cfg.serverUrl(), QUrl("http://192.168.31.10:8000"));
+        QCOMPARE(PhoneConfig::load(conf).serverUrl(), QUrl("http://192.168.31.10:8000"));
+        QCOMPARE(PhoneConfig::load(conf).logLevel(), PhoneConfig::LogLevel::Debug);
+        QByteArray expected = before;
+        expected.replace("serverUrl = http://old:8000", "serverUrl=http://192.168.31.10:8000");
+        QCOMPARE(readFile(conf), expected);
+    }
+
+    void saveServerUrlRoundTripsEncodedCharacters()
+    {
+        QTemporaryDir tmp;
+        const QString conf = tmp.filePath("phone.conf");
+        PhoneConfig cfg = PhoneConfig::load(conf);
+        for (const QString &text : { QStringLiteral("http://h:8000/my%20store"), QStringLiteral("http://h/商店") }) {
+            const QUrl url = PhoneConfig::normalizeServerUrl(text);
+            QVERIFY(!url.isEmpty());
+            QString err;
+            QVERIFY2(cfg.saveServerUrl(url, &err), qPrintable(err));
+            QCOMPARE(PhoneConfig::load(conf).serverUrl(), url);
+        }
+    }
+
+    void saveServerUrlAddsMissingKeySectionOrFile()
+    {
+        QTemporaryDir tmp;
+        const QString conf = tmp.filePath("phone.conf");
+        writeFile(conf, "[store]\n; 没有键\n[desktop]\ndock=com.a\n");
+        PhoneConfig cfg = PhoneConfig::load(conf);
+        QVERIFY(cfg.saveServerUrl(QUrl("http://a")));
+        QCOMPARE(readFile(conf), QByteArray("[store]\n; 没有键\nserverUrl=http://a\n[desktop]\ndock=com.a\n"));
+
+        writeFile(conf, "[desktop]\ndock=com.a");  // 没有 [store]，末尾也没有换行
+        cfg = PhoneConfig::load(conf);
+        QVERIFY(cfg.saveServerUrl(QUrl("http://b")));
+        QCOMPARE(readFile(conf), QByteArray("[desktop]\ndock=com.a\n\n[store]\nserverUrl=http://b\n"));
+        QCOMPARE(PhoneConfig::load(conf).dockApps(), QStringList({ "com.a" }));
+
+        const QString fresh = tmp.filePath("sim/config/phone.conf");  // 文件和目录都不存在
+        cfg = PhoneConfig::load(fresh);
+        QVERIFY(cfg.saveServerUrl(QUrl("https://c")));
+        QCOMPARE(PhoneConfig::load(fresh).serverUrl(), QUrl("https://c"));
+    }
+
     void derivedPathsAndEnsureDirectories()
     {
         QTemporaryDir tmp;

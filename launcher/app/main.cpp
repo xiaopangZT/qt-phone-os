@@ -57,6 +57,9 @@ bool platformIsFullScreen()
 int main(int argc, char *argv[])
 {
     ensureRuntimeDir();
+    // Launcher 自己的输入框用 qtvirtualkeyboard（ADR 0008）；板子上 S50phone 已设置，这里给宿主机兜底
+    if (qEnvironmentVariableIsEmpty("QT_IM_MODULE"))
+        qputenv("QT_IM_MODULE", "qtvirtualkeyboard");
 
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("phone-launcher"));
@@ -81,7 +84,7 @@ int main(int argc, char *argv[])
         scale = 1.0;
     }
 
-    const PhoneConfig config = PhoneConfig::load(parser.value(configOpt), parser.value(rootOpt));
+    PhoneConfig config = PhoneConfig::load(parser.value(configOpt), parser.value(rootOpt));
     config.applyLogging();
     if (!config.configFileFound())
         qCInfo(lcLauncher) << "config file not found, using defaults:" << config.configPath();
@@ -111,7 +114,7 @@ int main(int argc, char *argv[])
     QNetworkAccessManager network;
     PackageInstaller installer(config, &registry, &network, phoneCurrentArch(), PHONE_SYSTEM_VERSION);
     PackageManager packages(config, &registry, &lifecycle, &installer);
-    StoreClient store(config.serverUrl(), phoneCurrentArch(), &registry, &packages, &network);
+    StoreClient store(&config, phoneCurrentArch(), &registry, &packages, &network);
 #ifdef PHONE_HAVE_IPC
     // 应用 → 系统的 IPC（ADR 0004）
     SystemService systemService(config, &registry, &lifecycle, PHONE_SYSTEM_VERSION);
@@ -119,6 +122,10 @@ int main(int argc, char *argv[])
     if (!systemHost.setHostUrl(QUrl(QString::fromLatin1(SystemService::DefaultUrl))) || !systemHost.enableRemoting(&systemService))
         qCCritical(lcLauncher) << "system service unavailable:" << systemHost.lastError();
     QObject *systemServiceObject = &systemService;
+    // 商店设置改了服务器地址：应用经 Phone::System 读到的也随之更新
+    QObject::connect(&store, &StoreClient::serverUrlChanged, &systemService, [&] {
+        systemService.setStoreServerUrl(config.serverUrl());
+    });
 #else
     QObject *systemServiceObject = nullptr;
     qCInfo(lcLauncher) << "built without QtRemoteObjects: system service disabled";

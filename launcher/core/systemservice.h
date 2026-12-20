@@ -23,6 +23,9 @@ public:
     QString launchApp(const QString &callerId, const QString &appId) override;
     QString showToast(const QString &callerId, const QString &text) override;
 
+    // 商店设置改了服务器地址：同步给应用（serverUrl 对应用是只读属性，生成的 setter 是 protected）
+    void setStoreServerUrl(const QUrl &url) { setServerUrl(url.toString()); }
+
 signals:
     // 应用请求回桌面且已生效：界面据此收起商店、多任务等覆盖层。
     void homeRequested();

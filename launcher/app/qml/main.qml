@@ -80,6 +80,7 @@ WaylandCompositor {
                 // 内置商店页面，盖在桌面之上；有前台应用时让位给应用
                 StorePage {
                     anchors.fill: parent
+                    keyboardTop: keyboard.item ? keyboard.item.y : height
                     onUninstallRequested: screen.confirmUninstall(appId, name)
                     readonly property bool shown: screen.storeOpen && !screen.appShown
                     visible: opacity > 0
@@ -144,6 +145,15 @@ WaylandCompositor {
                 Toast {
                     id: toast
                     z: 20
+                }
+
+                // 软键盘（商店设置的输入框用）；加载失败时只是没有键盘
+                Loader {
+                    id: keyboard
+                    z: 30
+                    width: parent.width
+                    source: "KeyboardPanel.qml"
+                    onStatusChanged: if (status === Loader.Error) console.warn("virtual keyboard unavailable")
                 }
 
                 // 桌面上也显示：上滑停住可以进入多任务

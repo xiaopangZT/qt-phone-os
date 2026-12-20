@@ -92,6 +92,16 @@ private slots:
         QCOMPARE(sys->serverUrl(), QString("http://store.example:8000"));
     }
 
+    void clientSeesChangedServerUrl()  // 商店设置改了地址
+    {
+        Phone::System *sys = client("com.example.alpha");
+        QTRY_VERIFY(sys->isAvailable());
+        QSignalSpy changed(sys, &Phone::System::infoChanged);
+        m_service->setStoreServerUrl(QUrl("http://new.example:9000"));
+        QTRY_COMPARE(sys->serverUrl(), QString("http://new.example:9000"));
+        QVERIFY(changed.count() >= 1);
+    }
+
     void foregroundAppCanRequestHome()
     {
         QObject window;

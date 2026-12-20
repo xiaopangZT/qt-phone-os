@@ -60,6 +60,7 @@
 - 下架：`tools/phonepkg.py delete <id> [versionCode] [--arch ...]`，同样用 `PHONE_UPLOAD_TOKEN`。服务器每个应用每个架构只保留最近 5 个版本（`PHONE_SERVER_KEEP_VERSIONS`），比这些都旧的 versionCode 上传会得到 409。
 - 板子访问服务器：WSL 是 NAT 网络，板子直接访问不到。运行 `tools/store-tunnel.sh [本机端口] [板子端口]` 建立 SSH 反向隧道，板子的 `phone.conf` 里写 `serverUrl=http://127.0.0.1:8000`。
 - 远程打开商店截图：`launcher --launch system.store --screenshot /tmp/shot.png`。
+- 商店的“设置”页可以改服务器地址，保存时只改写 phone.conf 里 `[store] serverUrl` 那一行，并立即生效。宿主机缺少键盘依赖的模块时，Launcher 照常运行，只是没有软键盘（会打印 `virtual keyboard unavailable`）。
 - 核心库测试也可以在板子上跑，用来验证和 busybox 有关的行为：`cmake --preset rk3566 -B build-rk3566-tests -DPHONE_BUILD_TESTS=ON -DPHONE_BUILD_APPS=OFF`，构建 `tst_xxx` 后用 scp 传到板子的 /tmp 运行。
 - 板子上的 tar 是 busybox 版本，行为和 GNU tar 不同（例如列出文件时会去掉 `../`）。不要用 tar 的输出做安全检查，见 ADR 0003。
 - `tools/tpk.py` 是包格式的唯一 Python 实现，规则要和 `launcher/core/appmanifest.cpp` 保持一致。

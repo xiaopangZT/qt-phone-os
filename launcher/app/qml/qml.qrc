@@ -7,6 +7,8 @@
         <file>AppIcon.qml</file>
         <file>GestureBar.qml</file>
         <file>StorePage.qml</file>
+        <file>StoreSettings.qml</file>
+        <file>KeyboardPanel.qml</file>
         <file>ConfirmDialog.qml</file>
         <file>MultitaskView.qml</file>
         <file>Toast.qml</file>

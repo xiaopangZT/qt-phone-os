@@ -8,6 +8,18 @@ Rectangle {
     color: Theme.storeBackground
     signal openRequested(string appId)
     signal uninstallRequested(string appId, string name)
+    // 软键盘上沿（main.qml 提供；没有键盘时等于页面高度）
+    property real keyboardTop: height
+    property bool settingsOpen: false
+
+    // 商店收起（回桌面、切到应用）时同时收起设置页
+    onEnabledChanged: if (!enabled) settingsOpen = false
+    onSettingsOpenChanged: {
+        if (settingsOpen)
+            settings.reset()
+        else
+            Qt.inputMethod.hide()
+    }
 
     function formatSize(bytes) {
         if (bytes < 0) return ""
@@ -27,6 +39,8 @@ Rectangle {
         Column {
             anchors.left: parent.left
             anchors.leftMargin: Theme.storeMargin
+            anchors.right: settingsButton.left
+            anchors.rightMargin: 20
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
             Text {
@@ -36,6 +50,8 @@ Rectangle {
                 color: Theme.storeText
             }
             Text {
+                width: parent.width
+                elide: Text.ElideMiddle
                 text: storeClient.serverUrl || "未配置服务器"
                 font.pixelSize: 26
                 color: Theme.storeSecondaryText
@@ -43,6 +59,30 @@ Rectangle {
         }
 
         Rectangle {
+            id: settingsButton
+            anchors.right: refreshButton.left
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 150
+            height: 72
+            radius: height / 2
+            color: Theme.storeButton
+            opacity: settingsTap.pressed ? 0.7 : 1
+            Text {
+                anchors.centerIn: parent
+                text: "设置"
+                font.pixelSize: 32
+                font.bold: true
+                color: Theme.storeAccent
+            }
+            TapHandler {
+                id: settingsTap
+                onTapped: root.settingsOpen = true
+            }
+        }
+
+        Rectangle {
+            id: refreshButton
             anchors.right: parent.right
             anchors.rightMargin: Theme.storeMargin
             anchors.verticalCenter: parent.verticalCenter
@@ -224,5 +264,18 @@ Rectangle {
         text: storeClient.error ? storeClient.error
             : storeClient.loading ? "正在加载…"
             : "服务器上暂无适用于本机的应用"
+    }
+
+    // 设置子页：从右侧滑入，盖住列表
+    StoreSettings {
+        id: settings
+        width: parent.width
+        height: parent.height
+        x: root.settingsOpen ? 0 : parent.width
+        visible: x < parent.width
+        enabled: root.settingsOpen
+        keyboardTop: root.keyboardTop
+        Behavior on x { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
+        onBackRequested: root.settingsOpen = false
     }
 }

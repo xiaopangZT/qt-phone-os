@@ -16,4 +16,5 @@
 **结果**：
 - 每个应用都会打印上面那条警告，可以忽略。
 - 宿主机需要安装 `qml-module-qtquick-layouts` 和 `qml-module-qt-labs-folderlistmodel`。
-- Launcher 自己的输入框（比如工单 11 的商店设置）由 Launcher 进程自带 InputPanel。S50phone 已经给 Launcher 设置了 `QT_IM_MODULE`。
+- Launcher 自己的输入框（比如工单 11 的商店设置）由 Launcher 进程自带 InputPanel。S50phone 已经给 Launcher 设置了 `QT_IM_MODULE`，宿主机上由 main.cpp 兜底设置。
+- 工单 11 补充：Launcher 用 Loader 加载 `KeyboardPanel.qml`，而不是直接写 InputPanel。缺少键盘依赖的 QML 模块时，只是没有键盘，main.qml 不会整个加载失败；宿主机没装那两个模块时就是这样。Loader 只设宽度，不能 `anchors.fill`，否则 InputPanel 会被撑成整屏高。

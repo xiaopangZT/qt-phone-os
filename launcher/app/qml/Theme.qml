@@ -65,6 +65,7 @@ QtObject {
     readonly property color storeAccent: "#007aff"
     readonly property color storeButton: "#e5e5ea"
     readonly property color storeError: "#ff3b30"
+    readonly property color storeSuccess: "#34c759"
     readonly property color storeSeparator: "#d1d1d6"
     readonly property int storeMargin: 48
     readonly property int storeIconSize: 140
