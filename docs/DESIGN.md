@@ -42,9 +42,9 @@
 | 模块 | 职责 |
 |---|---|
 | `Theme`（QML 单例） | 颜色、圆角、尺寸、动画曲线。逻辑分辨率 1080×1240 |
-| `AppRegistry` | 扫描 `/opt/phone/apps/*/manifest.json`，提供应用列表模型；内置应用（商店）以虚拟条目注入 |
-| `PackageManager` | 下载 → 校验 SHA256 → 解压到 `apps/.staging/<id>` → 校验 manifest/arch/minSystemVersion → 原子替换 → 刷新注册表；卸载；更新 |
-| `StoreClient` | 访问服务器 REST 接口；读写 `phone.conf` 里的服务器地址 |
+| `AppRegistry` | 扫描 `/opt/phone/apps/*/manifest.json`，提供应用列表模型；内置应用（商店，id `system.store`）以虚拟条目注入，安装目录里占用内置 id 的应用被忽略 |
+| `PackageInstaller` | 下载到 `cache/downloads` → 校验 SHA256 → 读 tar 头检查路径和链接 → 解压到 `apps/.staging/<id>` → 校验 manifest（id/arch/minSystemVersion/versionCode/exec）→ 原子替换（已有旧版本时先挪开，失败挪回）→ 刷新注册表。卸载、更新见工单 05 |
+| `StoreClient` | 访问服务器 REST 接口，作为商店页面的模型（安装状态、进度、失败原因）；服务器地址来自 `phone.conf` 的 `[store] serverUrl` |
 | `AppLifecycle` | 用 QProcess 启动应用，把进程（pid）和 Wayland surface 对应起来；超过后台上限时按 LRU 关掉应用；处理崩溃和启动超时；记录日志 |
 | `SystemService` | QtRemoteObjects 服务端（`local:phone.system`），第一阶段只有最小接口 |
 | QML 界面 | 状态栏（时间 / 网络 / 电量占位）、多页图标网格 + 毛玻璃 Dock、底部手势条、多任务卡片、商店页面、Toast 提示 |

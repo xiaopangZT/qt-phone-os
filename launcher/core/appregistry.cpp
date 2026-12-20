@@ -80,6 +80,10 @@ void AppRegistry::rescan()
             reject(dirName, err);
             continue;
         }
+        if (isBuiltin(manifest->id)) {
+            reject(dirName, QStringLiteral("id '%1' is reserved for a built-in app").arg(manifest->id));
+            continue;
+        }
         if (manifest->id != dirName) {
             reject(dirName, QStringLiteral("id '%1' does not match directory name").arg(manifest->id));
             continue;
@@ -105,7 +109,7 @@ void AppRegistry::rescan()
         return c != 0 ? c < 0 : a.manifest.id < b.manifest.id;
     });
 
-    const int oldCount = m_entries.size();
+    const int oldCount = rowCount();
     beginResetModel();
     m_entries = std::move(entries);
     m_lastErrors = errors;
@@ -113,9 +117,22 @@ void AppRegistry::rescan()
     updateWatchedPaths();
 
     qCInfo(lcRegistry) << "scanned" << m_appsDir << ":" << m_entries.size() << "apps," << errors.size() << "ignored";
-    if (oldCount != m_entries.size())
+    if (oldCount != rowCount())
         emit countChanged();
     emit scanned();
+}
+
+void AppRegistry::addBuiltin(const QString &appId, const QString &name, const QUrl &iconUrl)
+{
+    beginInsertRows(QModelIndex(), m_builtins.size(), m_builtins.size());
+    m_builtins.push_back({ appId, name, iconUrl });
+    endInsertRows();
+    emit countChanged();
+}
+
+bool AppRegistry::isBuiltin(const QString &appId) const
+{
+    return std::any_of(m_builtins.begin(), m_builtins.end(), [&](const Builtin &b) { return b.id == appId; });
 }
 
 const AppRegistry::Entry *AppRegistry::find(const QString &appId) const
@@ -129,15 +146,32 @@ const AppRegistry::Entry *AppRegistry::find(const QString &appId) const
 
 int AppRegistry::rowCount(const QModelIndex &parent) const
 {
-    return parent.isValid() ? 0 : m_entries.size();
+    return parent.isValid() ? 0 : m_builtins.size() + m_entries.size();
 }
 
 QVariant AppRegistry::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid() || index.row() >= m_entries.size())
+    if (!index.isValid() || index.row() >= rowCount())
         return {};
-    const Entry &e = m_entries.at(index.row());
+    if (index.row() < m_builtins.size()) {
+        const Builtin &b = m_builtins.at(index.row());
+        switch (role) {
+        case AppIdRole:
+            return b.id;
+        case Qt::DisplayRole:
+        case NameRole:
+            return b.name;
+        case IconUrlRole:
+            return b.iconUrl;
+        case BuiltinRole:
+            return true;
+        }
+        return {};
+    }
+    const Entry &e = m_entries.at(index.row() - m_builtins.size());
     switch (role) {
+    case BuiltinRole:
+        return false;
     case AppIdRole:
         return e.manifest.id;
     case Qt::DisplayRole:
@@ -165,5 +199,6 @@ QHash<int, QByteArray> AppRegistry::roleNames() const
         { IconUrlRole, "iconUrl" },
         { VersionRole, "version" },
         { DescriptionRole, "description" },
+        { BuiltinRole, "builtin" },
     };
 }

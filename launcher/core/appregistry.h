@@ -5,19 +5,24 @@
 #include <QAbstractListModel>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVector>
 
 class QFileSystemWatcher;
 
 // 扫描 <appsDir>/*/manifest.json，作为桌面的应用列表模型。
 // 非法 manifest、id 与目录名不一致、arch 不符、系统版本不足、可执行文件缺失的应用被忽略并记录日志。
+// 内置应用（如商店）用 addBuiltin() 注入，排在列表最前，不对应进程、不可卸载；
+// 安装目录里占用内置 id 的应用会被忽略。find() 只查已安装的应用。
 class AppRegistry : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
 
 public:
-    enum Role { AppIdRole = Qt::UserRole + 1, NameRole, IconUrlRole, VersionRole, DescriptionRole };
+    enum Role { AppIdRole = Qt::UserRole + 1, NameRole, IconUrlRole, VersionRole, DescriptionRole, BuiltinRole };
+
+    static constexpr const char *StoreAppId = "system.store";
 
     struct Entry
     {
@@ -29,6 +34,9 @@ public:
 
     // 监视 appsDir，目录变化后自动重新扫描（去抖）。
     void setWatchEnabled(bool enabled);
+
+    void addBuiltin(const QString &appId, const QString &name, const QUrl &iconUrl);
+    Q_INVOKABLE bool isBuiltin(const QString &appId) const;
 
     void rescan();
     const Entry *find(const QString &appId) const;
@@ -48,6 +56,14 @@ private:
     QString m_appsDir;
     QString m_arch;
     int m_systemVersion;
+    struct Builtin
+    {
+        QString id;
+        QString name;
+        QUrl iconUrl;
+    };
+
+    QVector<Builtin> m_builtins;
     QVector<Entry> m_entries;
     QStringList m_lastErrors;
     QFileSystemWatcher *m_watcher = nullptr;

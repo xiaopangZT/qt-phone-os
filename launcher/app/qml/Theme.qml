@@ -24,6 +24,18 @@ QtObject {
     readonly property int gestureHandleHeight: 12
     readonly property int gestureSwipeThreshold: 120
 
+    // 商店
+    readonly property color storeBackground: "#f2f2f7"
+    readonly property color storeText: "#1c1c1e"
+    readonly property color storeSecondaryText: "#8e8e93"
+    readonly property color storeAccent: "#007aff"
+    readonly property color storeButton: "#e5e5ea"
+    readonly property color storeError: "#ff3b30"
+    readonly property color storeSeparator: "#d1d1d6"
+    readonly property int storeMargin: 48
+    readonly property int storeIconSize: 140
+    readonly property int storeRowHeight: 200
+
     readonly property int animFast: 150
     readonly property int animNormal: 280
 }

@@ -1,7 +1,9 @@
 #include "applifecycle.h"
 #include "appregistry.h"
+#include "packageinstaller.h"
 #include "phoneconfig.h"
 #include "processlauncher.h"
+#include "storeclient.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -9,8 +11,10 @@
 #include <QGuiApplication>
 #include <QLockFile>
 #include <QLoggingCategory>
+#include <QNetworkAccessManager>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQmlEngine>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QScreen>
@@ -90,15 +94,23 @@ int main(int argc, char *argv[])
     }
 
     AppRegistry registry(config.appsDir(), phoneCurrentArch(), PHONE_SYSTEM_VERSION);
+    registry.addBuiltin(QString::fromLatin1(AppRegistry::StoreAppId), QStringLiteral("商店"),
+                        QUrl(QStringLiteral("qrc:/icons/store.svg")));
     registry.rescan();
     registry.setWatchEnabled(true);
     QProcessLauncher processLauncher;
     AppLifecycle lifecycle(config, &registry, &processLauncher, QString::fromLatin1(WaylandSocketName));
 
+    QNetworkAccessManager network;
+    PackageInstaller installer(config, &registry, &network, phoneCurrentArch(), PHONE_SYSTEM_VERSION);
+    StoreClient store(config.serverUrl(), phoneCurrentArch(), &registry, &installer, &network);
+    qmlRegisterUncreatableType<StoreClient>("Phone.Launcher", 1, 0, "StoreClient", QStringLiteral("enum only"));
+
     QQmlApplicationEngine engine;
     QQmlContext *ctx = engine.rootContext();
     ctx->setContextProperty(QStringLiteral("appRegistry"), &registry);
     ctx->setContextProperty(QStringLiteral("appLifecycle"), &lifecycle);
+    ctx->setContextProperty(QStringLiteral("storeClient"), &store);
     ctx->setContextProperty(QStringLiteral("phoneLogicalWidth"), LogicalWidth);
     ctx->setContextProperty(QStringLiteral("phoneLogicalHeight"), LogicalHeight);
     ctx->setContextProperty(QStringLiteral("phoneWindowScale"), scale);
@@ -113,7 +125,10 @@ int main(int argc, char *argv[])
 
     if (parser.isSet(launchOpt)) {
         const QString appId = parser.value(launchOpt);
-        QTimer::singleShot(500, &lifecycle, [&lifecycle, appId] { lifecycle.launch(appId); });
+        QObject *root = engine.rootObjects().first();
+        QTimer::singleShot(500, root, [root, appId] {
+            QMetaObject::invokeMethod(root, "openApp", Q_ARG(QVariant, appId));
+        });
     }
 
     if (parser.isSet(shotOpt)) {

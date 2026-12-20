@@ -5,7 +5,11 @@ add_library(phonecore STATIC
   appregistry.h appregistry.cpp
   processlauncher.h processlauncher.cpp
   applifecycle.h applifecycle.cpp
+  tarindex.h tarindex.cpp
+  packageinstaller.h packageinstaller.cpp
+  storeclient.h storeclient.cpp
 )
 target_include_directories(phonecore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(phonecore PUBLIC PHONE_SYSTEM_VERSION=${PHONE_SYSTEM_VERSION} PHONE_VERSION="${PROJECT_VERSION}")
-target_link_libraries(phonecore PUBLIC Qt5::Core)
+find_package(ZLIB REQUIRED)
+target_link_libraries(phonecore PUBLIC Qt5::Core Qt5::Network PRIVATE ZLIB::ZLIB)

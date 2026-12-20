@@ -55,6 +55,10 @@
 - Python 环境用 uv 管理，在 `server/` 下执行 `uv sync`；测试是 `cd server && uv run pytest`。
 - 启动：`PHONE_SERVER_TOKEN=<token> server/run.sh`，默认监听 8000。其他配置见 `server/README.md`。
 - 上传：设置环境变量 `PHONE_UPLOAD_TOKEN`，然后 `cmake --build --preset rk3566 --target upload`。token 不能写进仓库或 CMake 缓存。
+- 板子访问服务器：WSL 是 NAT 网络，板子直接访问不到。运行 `tools/store-tunnel.sh [本机端口] [板子端口]` 建立 SSH 反向隧道，板子的 `phone.conf` 里写 `serverUrl=http://127.0.0.1:8000`。
+- 远程打开商店截图：`launcher --launch system.store --screenshot /tmp/shot.png`。
+- 核心库测试也可以在板子上跑，用来验证和 busybox 有关的行为：`cmake --preset rk3566 -B build-rk3566-tests -DPHONE_BUILD_TESTS=ON -DPHONE_BUILD_APPS=OFF`，构建 `tst_xxx` 后用 scp 传到板子的 /tmp 运行。
+- 板子上的 tar 是 busybox 版本，行为和 GNU tar 不同（例如列出文件时会去掉 `../`）。不要用 tar 的输出做安全检查，见 ADR 0003。
 - `tools/tpk.py` 是包格式的唯一 Python 实现，规则要和 `launcher/core/appmanifest.cpp` 保持一致。
 
 ## Agent skills

@@ -7,6 +7,9 @@ WaylandCompositor {
     id: compositor
     socketName: phoneSocketName
 
+    // 打开应用：内置应用（商店）在 Launcher 内打开，其他交给 appLifecycle。main.cpp 的 --launch 也走这里。
+    function openApp(appId) { screen.openApp(appId) }
+
     WaylandOutput {
         id: output
         sizeFollowsWindow: true
@@ -33,17 +36,42 @@ WaylandCompositor {
                 scale: win.contentScale
 
                 readonly property bool appShown: appLifecycle.foregroundWindow !== null
+                property bool storeOpen: false
+
+                function openApp(appId) {
+                    if (appId === "system.store") {
+                        storeOpen = true
+                        storeClient.refresh()
+                    } else {
+                        storeOpen = false
+                        appLifecycle.launch(appId)
+                    }
+                }
 
                 Wallpaper { anchors.fill: parent }
 
                 Desktop {
                     anchors.fill: parent
-                    opacity: screen.appShown ? 0 : 1
-                    scale: screen.appShown ? 0.92 : 1
-                    enabled: !screen.appShown
+                    readonly property bool covered: screen.appShown || screen.storeOpen
+                    opacity: covered ? 0 : 1
+                    scale: covered ? 0.92 : 1
+                    enabled: !covered
                     Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
                     Behavior on scale { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
-                    onLaunchRequested: appLifecycle.launch(appId)
+                    onLaunchRequested: screen.openApp(appId)
+                }
+
+                // 内置商店页面，盖在桌面之上；有前台应用时让位给应用
+                StorePage {
+                    anchors.fill: parent
+                    readonly property bool shown: screen.storeOpen && !screen.appShown
+                    visible: opacity > 0
+                    opacity: shown ? 1 : 0
+                    scale: shown ? 1 : 0.92
+                    enabled: shown
+                    Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
+                    Behavior on scale { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
+                    onOpenRequested: screen.openApp(appId)
                 }
 
                 // 前台应用窗口
@@ -72,8 +100,11 @@ WaylandCompositor {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    visible: screen.appShown
-                    onSwipedUp: appLifecycle.goHome()
+                    visible: screen.appShown || screen.storeOpen
+                    onSwipedUp: {
+                        screen.storeOpen = false
+                        appLifecycle.goHome()
+                    }
                 }
             }
         }
