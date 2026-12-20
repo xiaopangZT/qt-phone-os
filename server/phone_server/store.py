@@ -39,6 +39,10 @@ class DuplicateVersion(Exception):
     """同一应用、同一架构的 versionCode 已存在。"""
 
 
+class OutdatedVersion(Exception):
+    """比保留的版本都旧：收下也会立刻被清理掉。"""
+
+
 @dataclass(frozen=True)
 class Build:
     """某个应用某个版本在某个架构上的一个包。"""
@@ -57,8 +61,16 @@ class Build:
     uploadedAt: float
 
 
+DEFAULT_KEEP_VERSIONS = 5
+
+
 class AppStore:
-    def __init__(self, storage_dir: str | os.PathLike, db_path: str | os.PathLike):
+    def __init__(self, storage_dir: str | os.PathLike, db_path: str | os.PathLike,
+                 keep_versions: int = DEFAULT_KEEP_VERSIONS):
+        """keep_versions：每个应用在每个架构上保留的版本数，上传时清理更旧的。"""
+        if keep_versions < 1:
+            raise ValueError("keep_versions must be >= 1")
+        self.keep_versions = keep_versions
         self.storage_dir = Path(storage_dir)
         self.db_path = Path(db_path)
         self.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -81,7 +93,10 @@ class AppStore:
         return self._dir(build.id, build.versionCode) / f"{build.arch}.png"
 
     def add(self, stream: BinaryIO, force: bool = False, max_size: int | None = None) -> Build:
-        """收下一个上传的包。包不合法抛 tpk.PackageError，版本重复且没 force 抛 DuplicateVersion。"""
+        """收下一个上传的包，并清理该应用该架构超出保留数量的旧版本。
+
+        包不合法抛 tpk.PackageError，版本重复且没 force 抛 DuplicateVersion，
+        比保留的版本都旧（不论 force）抛 OutdatedVersion。"""
         tmp_dir = self.storage_dir / ".incoming"
         tmp_dir.mkdir(exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(dir=tmp_dir, suffix=".tpk")
@@ -111,6 +126,13 @@ class AppStore:
                     (build.id, build.versionCode, build.arch)).fetchone()
                 if exists and not force:
                     raise DuplicateVersion(f"{build.id} versionCode {build.versionCode} ({build.arch}) already exists")
+                newer = db.execute(
+                    "SELECT COUNT(*) FROM builds WHERE id=? AND arch=? AND version_code>?",
+                    (build.id, build.arch, build.versionCode)).fetchone()[0]
+                if newer >= self.keep_versions:
+                    raise OutdatedVersion(
+                        f"{build.id} versionCode {build.versionCode} ({build.arch}) is older than "
+                        f"the {self.keep_versions} retained versions")
                 self._dir(build.id, build.versionCode).mkdir(parents=True, exist_ok=True)
                 icon = self.icon_path(build)
                 if package.icon is not None:
@@ -123,9 +145,43 @@ class AppStore:
                     (build.id, build.versionCode, build.arch, build.name, build.version, build.exec,
                      build.minSystemVersion, build.description, int(build.hasIcon), build.size,
                      build.sha256, build.signature, build.uploadedAt))
+                pruned = db.execute(
+                    "SELECT * FROM builds WHERE id = ? AND arch = ? ORDER BY version_code DESC LIMIT -1 OFFSET ?",
+                    (build.id, build.arch, self.keep_versions)).fetchall()
+                pruned = [_build(r) for r in pruned]
+                self._remove(db, pruned)
             return build
         finally:
             tmp.unlink(missing_ok=True)
+
+    def delete(self, app_id: str, version_code: int | None = None, arch: str | None = None) -> list[Build]:
+        """下架：不给 version_code 删整个应用，不给 arch 删所有架构。返回删掉的包。"""
+        sql, args = "SELECT * FROM builds WHERE id = ?", [app_id]
+        if version_code is not None:
+            sql += " AND version_code = ?"
+            args.append(version_code)
+        if arch is not None:
+            sql += " AND arch = ?"
+            args.append(arch)
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            builds = [_build(r) for r in db.execute(sql, args).fetchall()]
+            self._remove(db, builds)
+        return builds
+
+    def _remove(self, db: sqlite3.Connection, builds: list[Build]) -> None:
+        """删元数据和文件。必须在 BEGIN IMMEDIATE 写事务里调用：文件也要在写锁内删，
+        否则并发上传同一版本时，可能把对方刚写好的包删掉，或者把它刚建的目录删掉。"""
+        db.executemany("DELETE FROM builds WHERE id = ? AND version_code = ? AND arch = ?",
+                       [(b.id, b.versionCode, b.arch) for b in builds])
+        for b in builds:
+            self.package_path(b).unlink(missing_ok=True)
+            self.icon_path(b).unlink(missing_ok=True)
+            for d in (self._dir(b.id, b.versionCode), self.storage_dir / b.id):
+                try:
+                    d.rmdir()
+                except OSError:
+                    break  # 还有别的架构或版本
 
     def latest(self, arch: str, app_id: str | None = None) -> list[Build]:
         """每个应用在该架构上 versionCode 最大的那个包。"""
@@ -139,6 +195,14 @@ class AppStore:
             args.append(app_id)
         with closing(self._connect()) as db:
             rows = db.execute(sql + " ORDER BY id", args).fetchall()
+        return [_build(r) for r in rows]
+
+    def versions(self, app_id: str, arch: str) -> list[Build]:
+        """该应用在该架构上的全部包，versionCode 从大到小。"""
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT * FROM builds WHERE id = ? AND arch = ? ORDER BY version_code DESC",
+                (app_id, arch)).fetchall()
         return [_build(r) for r in rows]
 
     def newest(self, app_id: str) -> Build | None:

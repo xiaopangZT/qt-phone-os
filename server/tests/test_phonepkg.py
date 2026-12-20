@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -164,3 +165,31 @@ def test_upload_reads_server_and_token_from_config_file(server, tmp_path):
 
     r = phonepkg("upload", out, token=None, home=home)
     assert r.returncode == 0, r.stderr
+
+
+def detail(server, app_id="com.xpang.hello", arch="x86_64"):
+    try:
+        with urllib.request.urlopen(f"{server}/api/v1/apps/{app_id}?arch={arch}") as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        assert e.code == 404
+        return None
+
+
+def test_delete_version_then_whole_app(server, tmp_path):
+    for vc in (1, 2):
+        out = tmp_path / f"hello-{vc}.tpk"
+        phonepkg("pack", make_stage(tmp_path / f"apps{vc}", version_code=vc), "-o", out)
+        assert phonepkg("upload", out, "--server", server).returncode == 0
+
+    r = phonepkg("delete", "com.xpang.hello", "2", "--server", server)
+    assert r.returncode == 0, r.stderr
+    assert [v["versionCode"] for v in detail(server)["versions"]] == [1]
+
+    r = phonepkg("delete", "com.xpang.hello", "2", "--server", server)
+    assert r.returncode != 0
+    assert "404" in r.stderr
+
+    assert phonepkg("delete", "com.xpang.hello", "--server", server, token="wrong").returncode != 0
+    assert phonepkg("delete", "com.xpang.hello", "--server", server).returncode == 0
+    assert detail(server) is None

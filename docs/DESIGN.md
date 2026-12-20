@@ -149,19 +149,19 @@ Launcher 启动应用时设置以下环境变量：
 
 ## 5. 服务器（`server/`，FastAPI）
 
-- 存储：元数据放 SQLite，包文件放在 `storage/<id>/<versionCode>/<arch>.tpk`。每个应用保留最近 5 个版本。
+- 存储：元数据放 SQLite，包文件放在 `storage/<id>/<versionCode>/<arch>.tpk`。每个应用在每个架构上保留 versionCode 最大的 5 个版本（`PHONE_SERVER_KEEP_VERSIONS` 可配置），上传后清理更旧的，元数据和文件一起删；比保留版本都旧的上传返回 409。
 - 接口：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/v1/apps?arch=aarch64` | 每个应用的最新版本：manifest 字段 + size + sha256 + iconUrl |
-| GET | `/api/v1/apps/{id}?arch=` | 应用详情（该架构的最新版本，字段同列表项）与版本历史 |
+| GET | `/api/v1/apps/{id}?arch=` | 应用详情：该架构的最新版本（字段同列表项），加上 `versions`：该架构的版本历史，新的在前，每项 `versionCode`、`version`、`size`、`sha256`、`uploadedAt`（ISO 8601）、`downloadUrl` |
 | GET | `/api/v1/apps/{id}/icon[?arch=]` | 图标（取自包内；不传 arch 时用最新上传的那个架构） |
 | GET | `/api/v1/apps/{id}/download?arch=&versionCode=` | 下载包（不传 versionCode 时下载最新版） |
 | POST | `/api/v1/apps` | multipart 上传 `.tpk`，需要 `Authorization: Bearer <token>`；服务端解析 manifest；versionCode 重复时拒绝，`?force=1` 可以覆盖 |
-| DELETE | `/api/v1/apps/{id}[/{versionCode}]` | 下架，需要 token |
+| DELETE | `/api/v1/apps/{id}[/{versionCode}][?arch=]` | 下架某个版本或整个应用，需要 token；不传 arch 时删所有架构。成功 204，不存在 404。`phonepkg.py delete` 封装了它 |
 
-- 列表和详情返回的 `iconUrl`、`downloadUrl` 是绝对地址，按请求的 Host 生成；另有 `size`、`sha256`、`signature`（第一阶段恒为 null）。
+- 列表和详情返回的 `iconUrl`、`downloadUrl` 是绝对地址，按请求的 Host 生成；`downloadUrl` 带 `versionCode`，固定指向这一项的版本，刷新列表后服务器再上传新版也不会让 sha256 对不上；另有 `size`、`sha256`、`signature`（第一阶段恒为 null）。
 - 包格式的解析和校验由 `tools/tpk.py` 实现，服务器和 phonepkg 共用。
 - 安全：只在局域网使用，SHA256 做完整性校验，上传要求 token；协议里预留 `signature` 字段。
 - 设备端：只在商店里手动刷新和更新，不做推送。
