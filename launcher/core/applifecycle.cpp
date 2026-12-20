@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QLoggingCategory>
+#include <QTimer>
 
 Q_LOGGING_CATEGORY(lcLifecycle, "phone.lifecycle")
 
@@ -90,6 +91,10 @@ LaunchSpec AppLifecycle::launchSpecFor(const QString &appId) const
 
 bool AppLifecycle::launch(const QString &appId)
 {
+    if (m_blocked.contains(appId) || m_stopping.contains(appId)) {
+        qCInfo(lcLifecycle) << "launch refused, app is busy:" << appId;
+        return false;
+    }
     const auto it = m_running.constFind(appId);
     if (it != m_running.constEnd()) {
         if (it->window)
@@ -116,6 +121,59 @@ bool AppLifecycle::launch(const QString &appId)
     qCInfo(lcLifecycle) << "launched" << appId << "pid" << pid;
     m_running.insert(appId, Running { pid, nullptr });
     return true;
+}
+
+void AppLifecycle::stop(const QString &appId)
+{
+    if (m_stopping.contains(appId))
+        return;
+    const auto it = m_running.constFind(appId);
+    if (it == m_running.constEnd()) {
+        QTimer::singleShot(0, this, [this, appId] { emit appStopped(appId); });
+        return;
+    }
+    const qint64 pid = it->pid;
+    auto *timer = new QTimer(this);
+    timer->setSingleShot(true);
+    m_stopping.insert(appId, timer);
+
+    // 逐级升级：close → SIGTERM → SIGKILL。进程退出时 onProcessFinished 会清掉计时器。
+    auto giveUp = [this, appId] {
+        qCCritical(lcLifecycle) << appId << "still alive after SIGKILL, giving up waiting";
+        if (QTimer *t = m_stopping.take(appId))
+            t->deleteLater();
+        emit appStopped(appId);
+    };
+    auto kill = [this, appId, pid, timer, giveUp] {
+        qCWarning(lcLifecycle) << appId << "did not exit after SIGTERM, sending SIGKILL";
+        m_launcher->kill(pid);
+        timer->disconnect();
+        connect(timer, &QTimer::timeout, this, giveUp);
+        timer->start(m_config.termTimeoutMs());
+    };
+    auto term = [this, appId, pid, timer, kill] {
+        qCInfo(lcLifecycle) << "sending SIGTERM to" << appId;
+        m_launcher->terminate(pid);
+        timer->disconnect();
+        connect(timer, &QTimer::timeout, this, kill);
+        timer->start(m_config.termTimeoutMs());
+    };
+    if (it->window) {
+        qCInfo(lcLifecycle) << "asking" << appId << "to close";
+        emit closeRequested(it->window);
+        connect(timer, &QTimer::timeout, this, term);
+        timer->start(m_config.closeTimeoutMs());
+    } else {
+        term();
+    }
+}
+
+void AppLifecycle::setLaunchBlocked(const QString &appId, bool blocked)
+{
+    if (blocked)
+        m_blocked.insert(appId);
+    else
+        m_blocked.remove(appId);
 }
 
 void AppLifecycle::goHome()
@@ -165,6 +223,10 @@ void AppLifecycle::onProcessFinished(qint64 pid, int exitCode, bool crashed)
     if (m_foreground == appId)
         setForeground(QString());
     emit appExited(appId, exitCode, crashed);
+    if (QTimer *timer = m_stopping.take(appId)) {
+        timer->deleteLater();
+        emit appStopped(appId);
+    }
 }
 
 void AppLifecycle::onWindowDestroyed(QObject *window)

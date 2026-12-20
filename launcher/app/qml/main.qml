@@ -38,6 +38,13 @@ WaylandCompositor {
                 readonly property bool appShown: appLifecycle.foregroundWindow !== null
                 property bool storeOpen: false
 
+                property string pendingUninstall
+
+                function confirmUninstall(appId, name) {
+                    pendingUninstall = appId
+                    confirmDialog.open("卸载“" + name + "”？", "应用和它的所有数据都会被删除。", "卸载")
+                }
+
                 function openApp(appId) {
                     if (appId === "system.store") {
                         storeOpen = true
@@ -59,11 +66,13 @@ WaylandCompositor {
                     Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
                     Behavior on scale { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
                     onLaunchRequested: screen.openApp(appId)
+                    onUninstallRequested: screen.confirmUninstall(appId, name)
                 }
 
                 // 内置商店页面，盖在桌面之上；有前台应用时让位给应用
                 StorePage {
                     anchors.fill: parent
+                    onUninstallRequested: screen.confirmUninstall(appId, name)
                     readonly property bool shown: screen.storeOpen && !screen.appShown
                     visible: opacity > 0
                     opacity: shown ? 1 : 0
@@ -96,6 +105,13 @@ WaylandCompositor {
                     }
                 }
 
+                ConfirmDialog {
+                    id: confirmDialog
+                    anchors.fill: parent
+                    z: 10
+                    onAccepted: packageManager.uninstall(screen.pendingUninstall)
+                }
+
                 GestureBar {
                     anchors.left: parent.left
                     anchors.right: parent.right
@@ -107,6 +123,15 @@ WaylandCompositor {
                     }
                 }
             }
+        }
+    }
+
+    // 停止应用（更新、卸载前）：先礼貌地请它关窗口
+    Connections {
+        target: appLifecycle
+        function onCloseRequested(window) {
+            if (window && window.toplevel)
+                window.toplevel.sendClose()
         }
     }
 

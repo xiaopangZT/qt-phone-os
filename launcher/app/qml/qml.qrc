@@ -7,6 +7,7 @@
         <file>AppIcon.qml</file>
         <file>GestureBar.qml</file>
         <file>StorePage.qml</file>
+        <file>ConfirmDialog.qml</file>
         <file>icons/store.svg</file>
         <file>qmldir</file>
     </qresource>

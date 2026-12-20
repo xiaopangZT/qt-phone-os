@@ -7,6 +7,7 @@ add_library(phonecore STATIC
   applifecycle.h applifecycle.cpp
   tarindex.h tarindex.cpp
   packageinstaller.h packageinstaller.cpp
+  packagemanager.h packagemanager.cpp
   storeclient.h storeclient.cpp
 )
 target_include_directories(phonecore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

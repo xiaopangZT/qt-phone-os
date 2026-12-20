@@ -35,6 +35,8 @@ public:
     ~PackageInstaller() override;
 
     static QString downloadDir(const PhoneConfig &config);
+    // ref 本身是否可以安装：合法 id、不是内置应用、有下载地址、sha256 是 64 位十六进制。
+    static bool isValidRef(const PackageRef &ref);
 
     // 开始安装；同一应用已在安装中或 ref 不合法时返回 false，不会发 finished。
     bool install(const PackageRef &ref);

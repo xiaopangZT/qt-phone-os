@@ -1,5 +1,7 @@
 #include "phone/application.h"
 
+#include "crashhandler.h"
+
 #include <QDir>
 #include <QQmlContext>
 
@@ -15,7 +17,12 @@ int &Application::prepareEnvironment(int &argc)
     // 软键盘在应用进程内（ADR 0008）。Qt Wayland 会打印 "not supported at client-side" 警告，但仍会加载并正常工作。
     if (qEnvironmentVariableIsEmpty("QT_IM_MODULE"))
         qputenv("QT_IM_MODULE", "qtvirtualkeyboard");
+    // 在 GUI 线程渲染（ADR 0009）：threaded 渲染循环在窗口被 xdg close 关闭时，
+    // 渲染线程会对已销毁的 wl_surface 调 eglMakeCurrent，Mali 驱动里 SIGSEGV。
+    if (qEnvironmentVariableIsEmpty("QSG_RENDER_LOOP"))
+        qputenv("QSG_RENDER_LOOP", "basic");
     initSdkResources();
+    installCrashHandler();
     return argc;
 }
 

@@ -44,6 +44,7 @@
 | `Theme`（QML 单例） | 颜色、圆角、尺寸、动画曲线。逻辑分辨率 1080×1240 |
 | `AppRegistry` | 扫描 `/opt/phone/apps/*/manifest.json`，提供应用列表模型；内置应用（商店，id `system.store`）以虚拟条目注入，安装目录里占用内置 id 的应用被忽略 |
 | `PackageInstaller` | 下载到 `cache/downloads` → 校验 SHA256 → 读 tar 头检查路径和链接 → 解压到 `apps/.staging/<id>` → 校验 manifest（id/arch/minSystemVersion/versionCode/exec）→ 原子替换（已有旧版本时先挪开，失败挪回）→ 刷新注册表。卸载、更新见工单 05 |
+| `PackageManager` | 安装、更新、卸载的入口：要动的应用在运行时先经 `AppLifecycle::stop()` 停掉（xdg close → SIGTERM → SIGKILL，超时见 `phone.conf`），操作期间禁止启动它；卸载删除 `apps/<id>` 和 `data/<id>` |
 | `StoreClient` | 访问服务器 REST 接口，作为商店页面的模型（安装状态、进度、失败原因）；服务器地址来自 `phone.conf` 的 `[store] serverUrl` |
 | `AppLifecycle` | 用 QProcess 启动应用，把进程（pid）和 Wayland surface 对应起来；超过后台上限时按 LRU 关掉应用；处理崩溃和启动超时；记录日志 |
 | `SystemService` | QtRemoteObjects 服务端（`local:phone.system`），第一阶段只有最小接口 |
@@ -139,6 +140,7 @@ Launcher 启动应用时设置以下环境变量：
   - `phone_add_app(<target> MANIFEST … ICON …)` → 生成 `phone_package` 和 `upload` 两个目标
   - 实际打包和上传由 `tools/phonepkg.py` 完成，它也可以单独运行
 - 共享 QML 组件（`import Phone.Sdk 1.0`，编进 SDK 的 qrc）：AppWindow（内置 InputPanel 软键盘；内容区避开底部手势条和键盘，键盘停在手势条上方）。
+- SDK 默认设置 `QSG_RENDER_LOOP=basic`（ADR 0009），并安装崩溃处理函数：致命信号时把调用栈写到 stderr（进 Launcher 日志），再按原信号退出。
 - SDK 用静态库：应用除系统 Qt 外不依赖任何共享库，host 仿真也无需部署 SDK。
 
 ## 5. 服务器（`server/`，FastAPI）

@@ -6,6 +6,9 @@
 #include <QHash>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
+
+class QTimer;
 
 class AppRegistry;
 
@@ -38,8 +41,17 @@ public:
     LaunchSpec launchSpecFor(const QString &appId) const;
 
     // 已在运行：有窗口则切到前台；否则启动进程，出窗口后切到前台。
+    // 停止过程中、或被 setLaunchBlocked 锁住时返回 false。
     Q_INVOKABLE bool launch(const QString &appId);
     Q_INVOKABLE void goHome();
+
+    // 停止应用：有窗口先发 closeRequested（由合成器发 xdg close），closeTimeoutMs 后 SIGTERM，
+    // 再 termTimeoutMs 后 SIGKILL；进程退出后发 appStopped。未运行时也会（异步）发 appStopped。
+    void stop(const QString &appId);
+    bool isStopping(const QString &appId) const { return m_stopping.contains(appId); }
+
+    // 锁住后 launch() 拒绝启动该应用（安装、更新、卸载期间用）。
+    void setLaunchBlocked(const QString &appId, bool blocked);
 
     // 合成器报告 pid 对应的客户端创建了顶层窗口。
     Q_INVOKABLE void windowCreated(qint64 pid, QObject *window);
@@ -48,6 +60,9 @@ signals:
     void foregroundChanged();
     void launchFailed(const QString &appId, const QString &reason);
     void appExited(const QString &appId, int exitCode, bool crashed);
+    // 请合成器关闭窗口（xdg_toplevel.close）。window 是 windowCreated() 传入的对象。
+    void closeRequested(QObject *window);
+    void appStopped(const QString &appId);
 
 private:
     struct Running
@@ -67,5 +82,7 @@ private:
     QString m_waylandSocket;
     QProcessEnvironment m_baseEnv;
     QHash<QString, Running> m_running;
+    QHash<QString, QTimer *> m_stopping;
+    QSet<QString> m_blocked;
     QString m_foreground;
 };

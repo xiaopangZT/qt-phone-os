@@ -1,5 +1,6 @@
 #include "applifecycle.h"
 #include "appregistry.h"
+#include "fakelauncher.h"
 #include "testutil.h"
 
 #include <QSignalSpy>
@@ -7,28 +8,6 @@
 #include <QTest>
 
 using namespace TestUtil;
-
-// 记录启动请求、按需分配 pid 的假启动器。
-class FakeLauncher : public ProcessLauncher
-{
-    Q_OBJECT
-public:
-    QVector<LaunchSpec> started;
-    qint64 nextPid = 1000;
-    bool failNext = false;
-
-    qint64 start(const LaunchSpec &spec, QString *error) override
-    {
-        if (failNext) {
-            failNext = false;
-            *error = "boom";
-            return -1;
-        }
-        started.push_back(spec);
-        return nextPid++;
-    }
-    void finish(qint64 pid, int code = 0, bool crashed = false) { emit processFinished(pid, code, crashed); }
-};
 
 class TestAppLifecycle : public QObject
 {

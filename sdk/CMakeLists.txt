@@ -2,6 +2,8 @@
 add_library(phonesdk STATIC
   include/phone/application.h
   src/application.cpp
+  src/crashhandler.h
+  src/crashhandler.cpp
   qml/phonesdk.qrc
 )
 target_include_directories(phonesdk PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

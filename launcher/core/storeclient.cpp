@@ -18,12 +18,12 @@ constexpr int ListTimeoutMs = 10000;
 }
 
 StoreClient::StoreClient(const QUrl &serverUrl, const QString &arch, AppRegistry *registry,
-                         PackageInstaller *installer, QNetworkAccessManager *nam, QObject *parent)
+                         PackageManager *packages, QNetworkAccessManager *nam, QObject *parent)
     : QAbstractListModel(parent)
     , m_serverUrl(serverUrl)
     , m_arch(arch)
     , m_registry(registry)
-    , m_installer(installer)
+    , m_packages(packages)
     , m_nam(nam)
 {
     // 安装目录变化后“安装/打开/更新”状态随之变化
@@ -31,14 +31,24 @@ StoreClient::StoreClient(const QUrl &serverUrl, const QString &arch, AppRegistry
         if (!m_items.isEmpty())
             emit dataChanged(index(0), index(m_items.size() - 1), { StateRole });
     });
-    connect(installer, &PackageInstaller::progress, this, [this](const QString &appId, qint64 received, qint64 total) {
+    connect(packages, &PackageManager::progress, this, [this](const QString &appId, qint64 received, qint64 total) {
         const int row = indexOf(appId);
         if (row < 0 || total <= 0)
             return;
         m_items[row].progress = qBound(0.0, double(received) / double(total), 1.0);
         emit dataChanged(index(row), index(row), { ProgressRole });
     });
-    connect(installer, &PackageInstaller::finished, this, [this](const QString &appId, bool ok, const QString &error) {
+    connect(packages, &PackageManager::busyChanged, this, [this](const QString &appId) {
+        if (const int row = indexOf(appId); row >= 0)
+            itemChanged(row);
+    });
+    connect(packages, &PackageManager::uninstallFinished, this, [this](const QString &appId, bool ok, const QString &error) {
+        if (const int row = indexOf(appId); row >= 0) {
+            m_items[row].installError = ok ? QString() : error;
+            itemChanged(row);
+        }
+    });
+    connect(packages, &PackageManager::installFinished, this, [this](const QString &appId, bool ok, const QString &error) {
         const int row = indexOf(appId);
         if (row < 0)
             return;
@@ -135,7 +145,7 @@ bool StoreClient::install(const QString &appId)
     if (row < 0)
         return false;
     Item &item = m_items[row];
-    if (!m_installer->install(item.ref))
+    if (!m_packages->install(item.ref))
         return false;
     item.installError.clear();
     item.progress = 0;
@@ -167,8 +177,8 @@ void StoreClient::itemChanged(int row)
 
 StoreClient::State StoreClient::stateOf(const Item &item) const
 {
-    if (m_installer->isInstalling(item.ref.appId))
-        return Installing;
+    if (m_packages->isBusy(item.ref.appId))
+        return Busy;
     const AppRegistry::Entry *e = m_registry->find(item.ref.appId);
     if (!e)
         return NotInstalled;

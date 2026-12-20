@@ -7,6 +7,7 @@ Rectangle {
     id: root
     color: Theme.storeBackground
     signal openRequested(string appId)
+    signal uninstallRequested(string appId, string name)
 
     function formatSize(bytes) {
         if (bytes < 0) return ""
@@ -79,6 +80,15 @@ Rectangle {
             width: list.width
             height: Theme.storeRowHeight + (model.installError ? 44 : 0)
 
+            // 长按已安装的应用：卸载
+            TapHandler {
+                longPressThreshold: 0.6
+                onLongPressed: {
+                    if (model.state === StoreClient.Installed || model.state === StoreClient.UpdateAvailable)
+                        root.uninstallRequested(model.appId, model.name)
+                }
+            }
+
             Image {
                 id: icon
                 x: Theme.storeMargin
@@ -149,7 +159,7 @@ Rectangle {
             // 安装 / 打开 / 更新 按钮；安装中显示进度
             Rectangle {
                 id: button
-                readonly property bool installing: model.state === StoreClient.Installing
+                readonly property bool installing: model.state === StoreClient.Busy
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.storeMargin
                 y: 30 + (Theme.storeIconSize - height) / 2
@@ -175,7 +185,7 @@ Rectangle {
                     font.pixelSize: 32
                     font.bold: true
                     color: Theme.storeAccent
-                    text: button.installing ? Math.round(model.progress * 100) + "%"
+                    text: button.installing ? (model.progress > 0 ? Math.round(model.progress * 100) + "%" : "…")
                         : model.state === StoreClient.Installed ? "打开"
                         : model.state === StoreClient.UpdateAvailable ? "更新"
                         : "获取"

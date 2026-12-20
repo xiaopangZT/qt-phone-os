@@ -1,6 +1,7 @@
 #include "applifecycle.h"
 #include "appregistry.h"
 #include "packageinstaller.h"
+#include "packagemanager.h"
 #include "phoneconfig.h"
 #include "processlauncher.h"
 #include "storeclient.h"
@@ -103,7 +104,8 @@ int main(int argc, char *argv[])
 
     QNetworkAccessManager network;
     PackageInstaller installer(config, &registry, &network, phoneCurrentArch(), PHONE_SYSTEM_VERSION);
-    StoreClient store(config.serverUrl(), phoneCurrentArch(), &registry, &installer, &network);
+    PackageManager packages(config, &registry, &lifecycle, &installer);
+    StoreClient store(config.serverUrl(), phoneCurrentArch(), &registry, &packages, &network);
     qmlRegisterUncreatableType<StoreClient>("Phone.Launcher", 1, 0, "StoreClient", QStringLiteral("enum only"));
 
     QQmlApplicationEngine engine;
@@ -111,6 +113,7 @@ int main(int argc, char *argv[])
     ctx->setContextProperty(QStringLiteral("appRegistry"), &registry);
     ctx->setContextProperty(QStringLiteral("appLifecycle"), &lifecycle);
     ctx->setContextProperty(QStringLiteral("storeClient"), &store);
+    ctx->setContextProperty(QStringLiteral("packageManager"), &packages);
     ctx->setContextProperty(QStringLiteral("phoneLogicalWidth"), LogicalWidth);
     ctx->setContextProperty(QStringLiteral("phoneLogicalHeight"), LogicalHeight);
     ctx->setContextProperty(QStringLiteral("phoneWindowScale"), scale);

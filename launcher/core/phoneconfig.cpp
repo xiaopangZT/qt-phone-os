@@ -57,6 +57,9 @@ PhoneConfig PhoneConfig::load(const QString &configPath, const QString &rootOver
     cfg.m_backgroundLimit = readPositiveInt(s, QStringLiteral("lifecycle/backgroundLimit"), DefaultBackgroundLimit);
     cfg.m_startupTimeoutMs = readPositiveInt(s, QStringLiteral("lifecycle/startupTimeoutMs"), DefaultStartupTimeoutMs);
 
+    cfg.m_closeTimeoutMs = readPositiveInt(s, QStringLiteral("lifecycle/closeTimeoutMs"), DefaultCloseTimeoutMs);
+    cfg.m_termTimeoutMs = readPositiveInt(s, QStringLiteral("lifecycle/termTimeoutMs"), DefaultTermTimeoutMs);
+
     return cfg;
 }
 

@@ -4,3 +4,4 @@ Desktop 1.0 Desktop.qml
 AppIcon 1.0 AppIcon.qml
 GestureBar 1.0 GestureBar.qml
 StorePage 1.0 StorePage.qml
+ConfirmDialog 1.0 ConfirmDialog.qml

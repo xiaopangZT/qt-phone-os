@@ -263,10 +263,15 @@ QString PackageInstaller::downloadDir(const PhoneConfig &config)
     return QDir(config.cacheDir()).filePath(QStringLiteral("downloads"));
 }
 
+bool PackageInstaller::isValidRef(const PackageRef &ref)
+{
+    return AppManifest::isValidId(ref.appId) && ref.appId != QLatin1String(AppRegistry::StoreAppId)
+        && ref.downloadUrl.isValid() && ref.sha256.size() == 64;
+}
+
 bool PackageInstaller::install(const PackageRef &ref)
 {
-    if (!AppManifest::isValidId(ref.appId) || ref.appId == QLatin1String(AppRegistry::StoreAppId)
-        || !ref.downloadUrl.isValid() || ref.sha256.size() != 64 || m_jobs.contains(ref.appId))
+    if (!isValidRef(ref) || m_jobs.contains(ref.appId))
         return false;
     auto *job = new InstallJob(this, ref);
     m_jobs.insert(ref.appId, job);

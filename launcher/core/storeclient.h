@@ -1,6 +1,6 @@
 #pragma once
 
-#include "packageinstaller.h"
+#include "packagemanager.h"
 
 #include <QAbstractListModel>
 #include <QNetworkReply>
@@ -12,7 +12,7 @@ class AppRegistry;
 class QNetworkAccessManager;
 
 // 商店客户端：从服务器拉取本机架构的应用列表（GET /api/v1/apps?arch=），作为商店页面的模型；
-// 安装交给 PackageInstaller，并把进度、结果、安装状态反映到模型里。
+// 安装、更新交给 PackageManager，并把进度、结果、状态反映到模型里。是否有更新只比较 versionCode。
 class StoreClient : public QAbstractListModel
 {
     Q_OBJECT
@@ -22,7 +22,7 @@ class StoreClient : public QAbstractListModel
     Q_PROPERTY(QString serverUrl READ serverUrlText CONSTANT)
 
 public:
-    enum State { NotInstalled, Installed, UpdateAvailable, Installing };
+    enum State { NotInstalled, Installed, UpdateAvailable, Busy };  // Busy：安装、更新或卸载进行中
     Q_ENUM(State)
 
     enum Role {
@@ -31,7 +31,7 @@ public:
     };
 
     StoreClient(const QUrl &serverUrl, const QString &arch, AppRegistry *registry,
-                PackageInstaller *installer, QNetworkAccessManager *nam, QObject *parent = nullptr);
+                PackageManager *packages, QNetworkAccessManager *nam, QObject *parent = nullptr);
 
     bool loading() const { return m_reply != nullptr; }
     QString error() const { return m_error; }
@@ -71,7 +71,7 @@ private:
     QUrl m_serverUrl;
     QString m_arch;
     AppRegistry *m_registry;
-    PackageInstaller *m_installer;
+    PackageManager *m_packages;
     QNetworkAccessManager *m_nam;
     QPointer<QNetworkReply> m_reply;
     QVector<Item> m_items;

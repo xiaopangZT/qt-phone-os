@@ -25,6 +25,9 @@ public:
 
     // 启动进程，成功返回 pid，失败返回 -1 并写入 error。
     virtual qint64 start(const LaunchSpec &spec, QString *error) = 0;
+    // 向本启动器启动的进程发 SIGTERM / SIGKILL；未知 pid 忽略。退出后照常发 processFinished。
+    virtual void terminate(qint64 pid) = 0;
+    virtual void kill(qint64 pid) = 0;
 
 signals:
     void processFinished(qint64 pid, int exitCode, bool crashed);
@@ -37,6 +40,8 @@ class QProcessLauncher : public ProcessLauncher
 public:
     using ProcessLauncher::ProcessLauncher;
     qint64 start(const LaunchSpec &spec, QString *error) override;
+    void terminate(qint64 pid) override;
+    void kill(qint64 pid) override;
 
 private:
     QHash<qint64, QProcess *> m_processes;

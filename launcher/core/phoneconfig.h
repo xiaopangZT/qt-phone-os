@@ -17,6 +17,8 @@ public:
     static constexpr const char *DefaultRoot = "/opt/phone";
     static constexpr int DefaultBackgroundLimit = 4;
     static constexpr int DefaultStartupTimeoutMs = 10000;
+    static constexpr int DefaultCloseTimeoutMs = 3000;
+    static constexpr int DefaultTermTimeoutMs = 3000;
 
     static PhoneConfig load(const QString &configPath = QString(),
                             const QString &rootOverride = QString());
@@ -34,6 +36,9 @@ public:
     QUrl serverUrl() const { return m_serverUrl; }
     int backgroundLimit() const { return m_backgroundLimit; }
     int startupTimeoutMs() const { return m_startupTimeoutMs; }
+    // 停止应用：发 xdg close 后等多久再 SIGTERM，SIGTERM 后等多久再 SIGKILL。
+    int closeTimeoutMs() const { return m_closeTimeoutMs; }
+    int termTimeoutMs() const { return m_termTimeoutMs; }
     LogLevel logLevel() const { return m_logLevel; }
 
     // 创建根目录下的标准子目录；失败时返回 false 并写入 error。
@@ -49,5 +54,7 @@ private:
     QUrl m_serverUrl;
     int m_backgroundLimit = DefaultBackgroundLimit;
     int m_startupTimeoutMs = DefaultStartupTimeoutMs;
+    int m_closeTimeoutMs = DefaultCloseTimeoutMs;
+    int m_termTimeoutMs = DefaultTermTimeoutMs;
     LogLevel m_logLevel = LogLevel::Info;
 };

@@ -1,6 +1,7 @@
 #include "appregistry.h"
 #include "packageinstaller.h"
 #include "phoneconfig.h"
+#include "packagetestutil.h"
 #include "tarbuilder.h"
 #include "testhttpserver.h"
 #include "testutil.h"
@@ -13,35 +14,6 @@
 #include <QTest>
 
 using namespace TestUtil;
-
-namespace {
-
-const QString AppId = QStringLiteral("com.example.demo");
-
-QByteArray sha256Hex(const QByteArray &data)
-{
-    return QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
-}
-
-QByteArray manifestBytes(const QJsonObject &m) { return QJsonDocument(m).toJson(); }
-
-// 一个合法的包：manifest + bin/app + icon.png
-TarBuilder validPackage(const QJsonObject &manifest = manifestJson(AppId))
-{
-    TarBuilder t;
-    t.file("manifest.json", manifestBytes(manifest))
-        .file("icon.png", "png")
-        .dir("bin/")
-        .file("bin/app", "#!/bin/sh\necho hi\n", 0755);
-    return t;
-}
-
-QStringList entriesIn(const QString &dir)
-{
-    return QDir(dir).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
-}
-
-} // namespace
 
 class TestPackageInstaller : public QObject
 {

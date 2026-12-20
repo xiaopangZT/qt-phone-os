@@ -29,3 +29,15 @@ qint64 QProcessLauncher::start(const LaunchSpec &spec, QString *error)
             });
     return pid;
 }
+
+void QProcessLauncher::terminate(qint64 pid)
+{
+    if (QProcess *p = m_processes.value(pid))
+        p->terminate();
+}
+
+void QProcessLauncher::kill(qint64 pid)
+{
+    if (QProcess *p = m_processes.value(pid))
+        p->kill();
+}
