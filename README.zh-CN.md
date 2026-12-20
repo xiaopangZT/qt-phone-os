@@ -162,4 +162,4 @@ tools/phonepkg.py delete com.example.notes [versionCode]
 
 ## 许可证
 
-尚未选择许可证。
+以 [MIT 许可证](LICENSE) 发布。Qt 本身有独立的许可证（LGPL/GPL/商业），如果要分发链接了 Qt 的二进制，请遵守 Qt 的许可条款。

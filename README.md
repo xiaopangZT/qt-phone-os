@@ -162,4 +162,4 @@ Phase one (launcher, store, lifecycle, system service, server and tooling) is co
 
 ## License
 
-No license has been chosen yet.
+Released under the [MIT License](LICENSE). Qt itself is licensed separately (LGPL/GPL/commercial); see the Qt licensing terms if you redistribute binaries that link against it.
