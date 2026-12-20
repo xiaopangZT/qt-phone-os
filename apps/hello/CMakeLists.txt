@@ -17,7 +17,7 @@ add_executable(hello main.cpp qml.qrc)
 phone_add_app(hello
   ID com.xpang.hello
   NAME "Hello"
-  VERSION 1.0.0
-  VERSION_CODE 1
+  VERSION 1.1.0
+  VERSION_CODE 4
   ICON ${CMAKE_CURRENT_SOURCE_DIR}/icon.png
   DESCRIPTION "示例应用：验证启动、窗口、软键盘")

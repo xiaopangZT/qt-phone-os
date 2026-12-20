@@ -47,7 +47,7 @@
 | `PackageManager` | 安装、更新、卸载的入口：要动的应用在运行时先经 `AppLifecycle::stop()` 停掉（xdg close → SIGTERM → SIGKILL，超时见 `phone.conf`），操作期间禁止启动它；卸载删除 `apps/<id>` 和 `data/<id>` |
 | `StoreClient` | 访问服务器 REST 接口，作为商店页面的模型（安装状态、进度、失败原因）；服务器地址来自 `phone.conf` 的 `[store] serverUrl` |
 | `AppLifecycle` | 用 QProcess 启动应用，把进程（pid）和 Wayland surface 对应起来；维护最近使用顺序，对 QML 暴露 `runningApps` / `runningWindows`（多任务卡片的数据源，停止中的不列出）；后台应用（有窗口、非前台、非停止中）超过上限时按 LRU 停掉；处理崩溃和启动超时；记录日志 |
-| `SystemService` | QtRemoteObjects 服务端（`local:phone.system`），第一阶段只有最小接口 |
+| `SystemService` | QtRemoteObjects 服务端（`local:phone.system`），接口见 `sdk/ipc/phonesystem.rep`：`requestHome`、`launchApp` 只接受前台应用的调用；`showToast` 任何应用都可以调用；系统信息是只读属性。内置应用的打开、回桌面、Toast 通过信号交给界面处理。只在找到 QtRemoteObjects 时编译（宿主机没有） |
 | QML 界面 | 状态栏（时间 / 网络 / 电量占位）、多页图标网格 + 毛玻璃 Dock、底部手势条、多任务卡片、商店页面、Toast 提示 |
 
 ### 3.1 交互
@@ -132,11 +132,13 @@ Launcher 启动应用时设置以下环境变量：
 
 ### 4.5 libphone-sdk（静态库，编进每个应用）
 
-- 封装 QtRemoteObjects 客户端（`.rep` 接口），第一阶段只有：
+- 封装 QtRemoteObjects 客户端 `Phone::System`（`.rep` 接口），第一阶段只有：
   - `requestHome()`
   - `launchApp(id)`
   - `showToast(text)`
-  - 系统信息（系统版本、server URL 只读）
+  - 系统信息（`systemVersion`、`serverUrl` 只读，`available` 表示是否已连上服务）
+- 调用都是异步的，返回 `Phone::Reply`：结束时发 `finished(ok, error)`，然后自行释放。还没连上服务时，会等连上再发；超时（默认 3 秒）还没有结果就以失败结束，不会卡住应用。调用方身份取自 `PHONE_APP_ID`。
+- C++ 里用 `Phone::Application::system()`，QML 里用上下文属性 `phoneSystem`，例如 `phoneSystem.showToast("hi").finished.connect(function (ok, error) { … })`。
 - `PhoneApp.cmake`：
   - `phone_add_app(<target> MANIFEST … ICON …)` → 生成 `phone_package` 和 `upload` 两个目标
   - 实际打包和上传由 `tools/phonepkg.py` 完成，它也可以单独运行

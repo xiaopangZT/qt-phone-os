@@ -32,7 +32,9 @@ Application::Application(int &argc, char **argv)
     if (!appId().isEmpty())
         setApplicationName(appId());
     m_engine.addImportPath(QStringLiteral("qrc:/phone/qml"));
+    qRegisterMetaType<Phone::Reply *>();
     m_engine.rootContext()->setContextProperty(QStringLiteral("phoneApp"), this);
+    m_engine.rootContext()->setContextProperty(QStringLiteral("phoneSystem"), &m_system);
     if (!dataDir().isEmpty())
         QDir().mkpath(dataDir());
 }

@@ -155,11 +155,29 @@ WaylandCompositor {
     // 崩溃的应用窗口随客户端断开自动销毁，前台应用崩溃时 AppLifecycle 已回到桌面。
     Connections {
         target: appLifecycle
+        // 有应用切到前台（点图标、点卡片或应用经 IPC 打开别的应用）：收起商店和多任务
+        function onForegroundChanged() {
+            if (appLifecycle.foregroundAppId !== "") {
+                screen.storeOpen = false
+                multitask.shown = false
+            }
+        }
         function onAppCrashed(appId) { toast.show("“" + compositor.appName(appId) + "”已停止运行") }
         function onLaunchFailed(appId, reason) { toast.show("“" + compositor.appName(appId) + "”启动失败") }
         function onCloseRequested(window) {
             if (window && window.toplevel)
                 window.toplevel.sendClose()
+        }
+    }
+
+    // 应用经 SDK 发来的请求（宿主机没有 IPC 时 systemService 为 null）
+    Connections {
+        target: systemService
+        function onToastRequested(callerId, text) { toast.show(text) }
+        function onHomeRequested() { screen.goHome() }
+        function onBuiltinOpenRequested(appId) {
+            screen.goHome()
+            screen.openApp(appId)
         }
     }
 

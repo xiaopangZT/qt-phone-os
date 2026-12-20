@@ -5,6 +5,11 @@
 #include "phoneconfig.h"
 #include "processlauncher.h"
 #include "storeclient.h"
+#ifdef PHONE_HAVE_IPC
+#include "systemservice.h"
+
+#include <QRemoteObjectHost>
+#endif
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -106,6 +111,18 @@ int main(int argc, char *argv[])
     PackageInstaller installer(config, &registry, &network, phoneCurrentArch(), PHONE_SYSTEM_VERSION);
     PackageManager packages(config, &registry, &lifecycle, &installer);
     StoreClient store(config.serverUrl(), phoneCurrentArch(), &registry, &packages, &network);
+#ifdef PHONE_HAVE_IPC
+    // 应用 → 系统的 IPC（ADR 0004）
+    SystemService systemService(config, &registry, &lifecycle, PHONE_SYSTEM_VERSION);
+    QRemoteObjectHost systemHost;
+    if (!systemHost.setHostUrl(QUrl(QString::fromLatin1(SystemService::DefaultUrl))) || !systemHost.enableRemoting(&systemService))
+        qCCritical(lcLauncher) << "system service unavailable:" << systemHost.lastError();
+    QObject *systemServiceObject = &systemService;
+#else
+    QObject *systemServiceObject = nullptr;
+    qCInfo(lcLauncher) << "built without QtRemoteObjects: system service disabled";
+#endif
+
     qmlRegisterUncreatableType<StoreClient>("Phone.Launcher", 1, 0, "StoreClient", QStringLiteral("enum only"));
 
     QQmlApplicationEngine engine;
@@ -114,6 +131,7 @@ int main(int argc, char *argv[])
     ctx->setContextProperty(QStringLiteral("appLifecycle"), &lifecycle);
     ctx->setContextProperty(QStringLiteral("storeClient"), &store);
     ctx->setContextProperty(QStringLiteral("packageManager"), &packages);
+    ctx->setContextProperty(QStringLiteral("systemService"), systemServiceObject);
     ctx->setContextProperty(QStringLiteral("phoneLogicalWidth"), LogicalWidth);
     ctx->setContextProperty(QStringLiteral("phoneLogicalHeight"), LogicalHeight);
     ctx->setContextProperty(QStringLiteral("phoneWindowScale"), scale);

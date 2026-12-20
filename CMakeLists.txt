@@ -14,6 +14,13 @@ option(PHONE_BUILD_TESTS "Build unit tests" ON)
 option(PHONE_BUILD_APPS "Build example apps under apps/" ON)
 
 find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Network Qml Quick)
+# 系统服务 IPC（工单 08）。宿主机的系统 Qt 没有 RemoteObjects：此时不编服务端和它的测试，SDK 编成桩。
+find_package(Qt5 5.15 QUIET COMPONENTS RemoteObjects)
+if(Qt5RemoteObjects_FOUND)
+  message(STATUS "QtRemoteObjects found: system service IPC enabled")
+else()
+  message(STATUS "QtRemoteObjects not found: system service IPC disabled")
+endif()
 
 add_subdirectory(sdk)
 add_subdirectory(launcher)

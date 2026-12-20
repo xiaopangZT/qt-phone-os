@@ -48,7 +48,8 @@
 - 构建并测试：`cmake --preset host && cmake --build --preset host && ctest --preset host`
 - 运行：`tools/run-host.sh`。它以 WSLg 窗口方式运行（xcb，缩放 0.6），模拟用的根目录是 `build-host/sim`。
 - 宿主机需要 `qml-module-qtquick-layouts` 和 `qml-module-qt-labs-folderlistmodel`，因为应用内的软键盘依赖它们。
-- 宿主机上没有 Qt5 RemoteObjects 的 apt 包，工单 08 需要从源码编译它。
+- 宿主机的系统 Qt 没有 RemoteObjects：CMake 检测不到时自动关闭系统服务 IPC（Launcher 不起服务，SDK 的 `Phone::System` 编成桩，调用一律失败），`tst_systemservice` 也不编。IPC 的测试在板子上跑（见下面“核心库测试也可以在板子上跑”），比如 `cmake --build build-rk3566-tests --target tst_systemservice`。
+- 交叉编译器输出的是中文（“错误：”）。过滤构建日志时不要只匹配 `error`，最好直接看构建的退出码。
 - 应用启动时打印 `qtvirtualkeyboard currently is not supported at client-side` 只是警告，可以忽略（ADR 0008）。
 
 ## 服务器与打包（`server/`、`tools/phonepkg.py`）

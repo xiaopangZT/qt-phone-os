@@ -41,6 +41,10 @@ Item {
             width: Math.min(implicitWidth, root.parent.width - 2 * Theme.toastSideMargin - 3 * Theme.toastPadding)
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
+            // 文字可能来自应用：只按纯文本显示，限制行数，免得伪装成系统消息或盖住屏幕
+            textFormat: Text.PlainText
+            maximumLineCount: 3
+            elide: Text.ElideRight
             color: "white"
             font.pixelSize: Theme.toastFontSize
         }

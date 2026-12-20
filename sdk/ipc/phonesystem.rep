@@ -1,0 +1,11 @@
+// 应用 → Launcher 的系统服务接口（ADR 0004）。Launcher 是服务端，监听 local:phone.system。
+// 每个 SLOT 的第一个参数是调用方自报的 appId（PHONE_APP_ID）。
+// 返回空字符串表示成功，否则是失败原因。
+class PhoneSystem
+{
+    PROP(int systemVersion READONLY)
+    PROP(QString serverUrl READONLY)
+    SLOT(QString requestHome(const QString &callerId))
+    SLOT(QString launchApp(const QString &callerId, const QString &appId))
+    SLOT(QString showToast(const QString &callerId, const QString &text))
+}
