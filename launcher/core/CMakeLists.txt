@@ -1,6 +1,10 @@
 # Launcher 核心库：不依赖 QML、不依赖合成器，所有可测业务逻辑放这里。
 add_library(phonecore STATIC
   phoneconfig.h phoneconfig.cpp
+  appmanifest.h appmanifest.cpp
+  appregistry.h appregistry.cpp
+  processlauncher.h processlauncher.cpp
+  applifecycle.h applifecycle.cpp
 )
 target_include_directories(phonecore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(phonecore PUBLIC PHONE_SYSTEM_VERSION=${PHONE_SYSTEM_VERSION} PHONE_VERSION="${PROJECT_VERSION}")

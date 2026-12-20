@@ -3,6 +3,9 @@
         <file>main.qml</file>
         <file>Wallpaper.qml</file>
         <file>Theme.qml</file>
+        <file>Desktop.qml</file>
+        <file>AppIcon.qml</file>
+        <file>GestureBar.qml</file>
         <file>qmldir</file>
     </qresource>
 </RCC>

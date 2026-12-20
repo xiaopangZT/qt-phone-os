@@ -11,10 +11,15 @@ set(CMAKE_AUTORCC ON)
 set(PHONE_SYSTEM_VERSION 1)
 
 option(PHONE_BUILD_TESTS "Build unit tests" ON)
+option(PHONE_BUILD_APPS "Build example apps under apps/" ON)
 
 find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Qml Quick)
 
+add_subdirectory(sdk)
 add_subdirectory(launcher)
+if(PHONE_BUILD_APPS)
+  add_subdirectory(apps/hello)
+endif()
 
 if(PHONE_BUILD_TESTS)
   enable_testing()

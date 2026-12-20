@@ -101,7 +101,6 @@ res/           (可选)
 ```
 /opt/phone/
   bin/launcher
-  lib/libphone-sdk.so
   qml/                 # SDK 共享 QML 组件
   config/phone.conf    # 服务器地址、后台上限、日志级别…
   apps/<id>/           # 应用程序本体（更新时整体替换）
@@ -119,16 +118,17 @@ Launcher 启动应用时设置以下环境变量：
 |---|---|
 | `WAYLAND_DISPLAY` | Launcher 创建的 socket |
 | `QT_QPA_PLATFORM` | `wayland` |
-| `QT_IM_MODULE` | `qtvirtualkeyboard` |
+| `QT_IM_MODULE` | `qtvirtualkeyboard`（应用自带软键盘，见 ADR 0008） |
 | `PHONE_APP_ID` | 应用 ID |
 | `PHONE_APP_DIR` | `/opt/phone/apps/<id>` |
 | `PHONE_APP_DATA` | `/opt/phone/data/<id>` |
 | `LD_LIBRARY_PATH` | 依次为 `<app>/lib`、`/opt/phone/lib` |
+| `PHONE_APPENV_<NAME>` | Launcher 环境中带此前缀的变量去掉前缀后传给应用（调试用，可覆盖上面的值） |
 | `QML2_IMPORT_PATH` | `/opt/phone/qml` |
 
 工作目录是 `PHONE_APP_DIR`。应用链接系统里的 Qt 5.15，不自带 Qt 库。
 
-### 4.5 libphone-sdk
+### 4.5 libphone-sdk（静态库，编进每个应用）
 
 - 封装 QtRemoteObjects 客户端（`.rep` 接口），第一阶段只有：
   - `requestHome()`
@@ -138,7 +138,8 @@ Launcher 启动应用时设置以下环境变量：
 - `PhoneApp.cmake`：
   - `phone_add_app(<target> MANIFEST … ICON …)` → 生成 `phone_package` 和 `upload` 两个目标
   - 实际打包和上传由 `tools/phonepkg.py` 完成，它也可以单独运行
-- 共享 QML 组件：AppWindow、导航栏样式、软键盘配置。
+- 共享 QML 组件（`import Phone.Sdk 1.0`，编进 SDK 的 qrc）：AppWindow（内置 InputPanel 软键盘；内容区避开底部手势条和键盘，键盘停在手势条上方）。
+- SDK 用静态库：应用除系统 Qt 外不依赖任何共享库，host 仿真也无需部署 SDK。
 
 ## 5. 服务器（`server/`，FastAPI）
 
@@ -200,7 +201,7 @@ docs/        本文档 + adr/
 
 **包含**：桌面（多页图标网格 + Dock + 状态栏）、商店（浏览 / 安装 / 更新 / 卸载）、生命周期（启动 / 回桌面 / 后台保活 / 多任务 / 崩溃处理）、hello 示例、服务器、打包工具、部署脚本。
 
-**暂不包含**：锁屏、通知中心、设置、配网、签名校验、系统级软键盘、推送式热更新。
+**暂不包含**：锁屏、通知中心、设置、配网、签名校验、推送式热更新。
 
 ## 10. 参考
 

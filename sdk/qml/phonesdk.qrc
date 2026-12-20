@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/phone/qml">
+        <file>Phone/Sdk/qmldir</file>
+        <file>Phone/Sdk/AppWindow.qml</file>
+    </qresource>
+</RCC>

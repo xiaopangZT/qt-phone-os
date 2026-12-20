@@ -2,6 +2,54 @@
 
 总体设计见 `docs/DESIGN.md`，关键决策见 `docs/adr/`。
 
+## 开发板登录与调试
+
+开发板为泰山派 RK3566，IP 是 `192.168.31.101`，通过 WiFi 连接，以 root 登录。SSH 服务端是 dropbear。
+
+屏幕参数：
+- 面板为 MIPI DSI 竖屏，分辨率 **1080×1240**，刷新率约 59 Hz。
+- DRM 连接器名为 `DSI-1`，Qt 中的屏幕名为 `DSI1`，dpr 为 1。
+- 触摸设备是 `touch_sub_dev`，通过 libinput 接入。
+- UI 的逻辑分辨率也是 1080×1240，与物理分辨率 1:1。
+- 板上还有两个输出：HDMI-A-1 未连接；Writeback-1 是虚拟输出，已通过 `deploy/eglfs-kms.json` 排除。
+
+- 登录：`ssh tspi`。已配置密钥免密登录，`~/.ssh/config` 里有 `tspi` 这个别名。不要使用密码登录，也不要把密码写进任何文件。
+- 传文件：`scp -O <本地文件> tspi:<路径>`。dropbear 没有 sftp-server，所以必须加 `-O`。
+- 部署 Launcher：
+  ```bash
+  cmake --build --preset rk3566
+  ssh tspi '/etc/init.d/S50phone stop'
+  scp -O build-rk3566/launcher/app/launcher tspi:/opt/phone/bin/
+  ssh tspi '/etc/init.d/S50phone start'
+  ```
+- 部署应用：应用构建后输出到 `build-rk3566/sim/apps/<id>/`。部署命令为 `scp -O -r build-rk3566/sim/apps/<id> tspi:/opt/phone/apps/`，Launcher 会自动发现新应用，不需要重启。
+- 调试参数：`launcher --launch <appId>` 让 Launcher 启动后自动打开指定应用。
+- 日志：`ssh tspi 'tail -50 /opt/phone/logs/launcher.log'`。系统日志在 `/var/log/messages`。
+- 前台调试运行：先执行 `S50phone stop`，再按 `deploy/S50phone` 里的方式设置好环境变量，然后用 `timeout` 运行 `/opt/phone/bin/launcher`。可以加上 `QT_LOGGING_RULES="qt.qpa.*=true;qt.scenegraph.general=true"` 打开详细日志。
+- 远程查看画面：运行 `launcher --screenshot /tmp/shot.png`，4 秒后会把画面存成 PNG，再用 `scp -O tspi:/tmp/shot.png .` 拉回本地查看。
+- 显示状态：`mount -t debugfs none /sys/kernel/debug`（如果还没挂载），然后 `cat /sys/kernel/debug/dri/0/summary`。
+
+### 板子上的约束（违反会出问题）
+
+- **DSI 面板被关闭后无法重新点亮。** 只要 CRTC 被 disable 过，屏幕就会一直黑屏，只能重启板子恢复。所以：
+  - `/etc/init.d/S49weston` 的权限必须保持 644。注意 rcS 不检查执行位，它是靠执行失败来跳过这个脚本的。
+  - 不要设置 `QT_QPA_EGLFS_ALWAYS_SET_MODE`。
+  - 不要在系统运行中启动 weston 或 modetest。
+- **WiFi 配置。** 在 `/etc/network/interfaces.d/wlan0` 中：
+  - 不能加 `auto`，否则开机时会和 WiFi 驱动加载发生竞争。
+  - `wpa-conf` 必须直接指向 `/etc/wpa_supplicant.conf`，因为 wpa_supplicant 2.10 保存配置时会把软链接替换掉。
+  
+  新增网络用 `wpa_cli`，最后执行 `save_config`。不要使用 `/usr/bin/wifi-connect.sh`，它会把配置写到 `/tmp`。
+- **重启板子。** 执行 `ssh tspi 'sync; (sleep 1; reboot) >/dev/null 2>&1 &'`，然后轮询 `ssh -o ConnectTimeout=3 tspi true`，大约 30 秒后能重新连上。
+
+## Host（WSL）运行
+
+- 构建并测试：`cmake --preset host && cmake --build --preset host && ctest --preset host`
+- 运行：`tools/run-host.sh`。它以 WSLg 窗口方式运行（xcb，缩放 0.6），模拟用的根目录是 `build-host/sim`。
+- 宿主机需要 `qml-module-qtquick-layouts` 和 `qml-module-qt-labs-folderlistmodel`，因为应用内的软键盘依赖它们。
+- 宿主机上没有 Qt5 RemoteObjects 的 apt 包，工单 08 需要从源码编译它。
+- 应用启动时打印 `qtvirtualkeyboard currently is not supported at client-side` 只是警告，可以忽略（ADR 0008）。
+
 ## Agent skills
 
 ### Issue tracker

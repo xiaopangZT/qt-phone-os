@@ -1,0 +1,178 @@
+#include "applifecycle.h"
+
+#include "appregistry.h"
+
+#include <QDir>
+#include <QLoggingCategory>
+
+Q_LOGGING_CATEGORY(lcLifecycle, "phone.lifecycle")
+
+namespace {
+
+QString prependPath(const QStringList &front, const QString &existing)
+{
+    QStringList parts = front;
+    if (!existing.isEmpty())
+        parts << existing;
+    return parts.join(QLatin1Char(':'));
+}
+
+} // namespace
+
+AppLifecycle::AppLifecycle(const PhoneConfig &config, AppRegistry *registry, ProcessLauncher *launcher,
+                           const QString &waylandSocket, QObject *parent)
+    : QObject(parent)
+    , m_config(config)
+    , m_registry(registry)
+    , m_launcher(launcher)
+    , m_waylandSocket(waylandSocket)
+    , m_baseEnv(QProcessEnvironment::systemEnvironment())
+{
+    connect(m_launcher, &ProcessLauncher::processFinished, this, &AppLifecycle::onProcessFinished);
+}
+
+QObject *AppLifecycle::foregroundWindow() const
+{
+    const auto it = m_running.constFind(m_foreground);
+    return it == m_running.constEnd() ? nullptr : it->window.data();
+}
+
+qint64 AppLifecycle::pidOf(const QString &appId) const
+{
+    const auto it = m_running.constFind(appId);
+    return it == m_running.constEnd() ? -1 : it->pid;
+}
+
+LaunchSpec AppLifecycle::launchSpecFor(const QString &appId) const
+{
+    LaunchSpec spec;
+    const AppRegistry::Entry *entry = m_registry->find(appId);
+    if (!entry)
+        return spec;
+
+    const QString appDir = entry->dir;
+    const QString dataDir = QDir(m_config.dataDir()).filePath(appId);
+
+    QProcessEnvironment env;
+    QHash<QString, QString> overrides;
+    const QString prefix = QString::fromLatin1(AppEnvPrefix);
+    for (const QString &key : m_baseEnv.keys()) {
+        if (key.startsWith(prefix)) {
+            overrides.insert(key.mid(prefix.size()), m_baseEnv.value(key));
+            continue;
+        }
+        // 启动器自身的显示配置不应泄漏给应用。
+        if (key.startsWith(QLatin1String("QT_QPA_")) || key == QLatin1String("DISPLAY"))
+            continue;
+        env.insert(key, m_baseEnv.value(key));
+    }
+
+    env.insert(QStringLiteral("WAYLAND_DISPLAY"), m_waylandSocket);
+    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("wayland"));
+    env.insert(QStringLiteral("QT_IM_MODULE"), QStringLiteral("qtvirtualkeyboard"));  // 应用自带软键盘（ADR 0008）
+    env.insert(QStringLiteral("PHONE_APP_ID"), appId);
+    env.insert(QStringLiteral("PHONE_APP_DIR"), appDir);
+    env.insert(QStringLiteral("PHONE_APP_DATA"), dataDir);
+    env.insert(QStringLiteral("LD_LIBRARY_PATH"),
+               prependPath({ QDir(appDir).filePath(QStringLiteral("lib")), QDir(m_config.root()).filePath(QStringLiteral("lib")) },
+                           m_baseEnv.value(QStringLiteral("LD_LIBRARY_PATH"))));
+    env.insert(QStringLiteral("QML2_IMPORT_PATH"),
+               prependPath({ QDir(m_config.root()).filePath(QStringLiteral("qml")) },
+                           m_baseEnv.value(QStringLiteral("QML2_IMPORT_PATH"))));
+    for (auto it = overrides.constBegin(); it != overrides.constEnd(); ++it)
+        env.insert(it.key(), it.value());
+
+    spec.program = QDir(appDir).filePath(entry->manifest.exec);
+    spec.workingDirectory = appDir;
+    spec.environment = env;
+    return spec;
+}
+
+bool AppLifecycle::launch(const QString &appId)
+{
+    const auto it = m_running.constFind(appId);
+    if (it != m_running.constEnd()) {
+        if (it->window)
+            setForeground(appId);
+        // 已启动但窗口未出现：等待窗口，不重复启动。
+        return true;
+    }
+
+    const LaunchSpec spec = launchSpecFor(appId);
+    if (spec.program.isEmpty()) {
+        qCWarning(lcLifecycle) << "launch: unknown app" << appId;
+        emit launchFailed(appId, QStringLiteral("unknown app"));
+        return false;
+    }
+    QDir().mkpath(spec.environment.value(QStringLiteral("PHONE_APP_DATA")));
+
+    QString error;
+    const qint64 pid = m_launcher->start(spec, &error);
+    if (pid <= 0) {
+        qCWarning(lcLifecycle) << "launch failed:" << appId << error;
+        emit launchFailed(appId, error);
+        return false;
+    }
+    qCInfo(lcLifecycle) << "launched" << appId << "pid" << pid;
+    m_running.insert(appId, Running { pid, nullptr });
+    return true;
+}
+
+void AppLifecycle::goHome()
+{
+    setForeground(QString());
+}
+
+void AppLifecycle::windowCreated(qint64 pid, QObject *window)
+{
+    const QString appId = appIdForPid(pid);
+    if (appId.isEmpty()) {
+        qCWarning(lcLifecycle) << "window from unknown client pid" << pid << "ignored";
+        return;
+    }
+    Running &r = m_running[appId];
+    r.window = window;
+    connect(window, &QObject::destroyed, this, &AppLifecycle::onWindowDestroyed, Qt::UniqueConnection);
+    qCInfo(lcLifecycle) << "window created for" << appId;
+    setForeground(appId);
+    emit foregroundChanged();  // 窗口对象可能变化，即使前台 id 未变
+}
+
+QString AppLifecycle::appIdForPid(qint64 pid) const
+{
+    for (auto it = m_running.constBegin(); it != m_running.constEnd(); ++it) {
+        if (it->pid == pid)
+            return it.key();
+    }
+    return QString();
+}
+
+void AppLifecycle::setForeground(const QString &appId)
+{
+    if (m_foreground == appId)
+        return;
+    m_foreground = appId;
+    emit foregroundChanged();
+}
+
+void AppLifecycle::onProcessFinished(qint64 pid, int exitCode, bool crashed)
+{
+    const QString appId = appIdForPid(pid);
+    if (appId.isEmpty())
+        return;
+    qCInfo(lcLifecycle) << appId << "exited, code" << exitCode << (crashed ? "(crashed)" : "");
+    m_running.remove(appId);
+    if (m_foreground == appId)
+        setForeground(QString());
+    emit appExited(appId, exitCode, crashed);
+}
+
+void AppLifecycle::onWindowDestroyed(QObject *window)
+{
+    for (auto it = m_running.begin(); it != m_running.end(); ++it) {
+        if (it->window == window || it->window.isNull()) {
+            if (m_foreground == it.key())
+                setForeground(QString());
+        }
+    }
+}

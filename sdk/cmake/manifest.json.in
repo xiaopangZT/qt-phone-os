@@ -1,0 +1,11 @@
+{
+  "id": "@ARG_ID@",
+  "name": "@ARG_NAME@",
+  "version": "@ARG_VERSION@",
+  "versionCode": @ARG_VERSION_CODE@,
+  "exec": "@PHONE_APP_EXEC@",
+  "icon": "icon.png",
+  "arch": "@PHONE_APP_ARCH@",
+  "minSystemVersion": @ARG_MIN_SYSTEM_VERSION@,
+  "description": "@ARG_DESCRIPTION@"
+}

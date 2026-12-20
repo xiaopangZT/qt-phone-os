@@ -1,4 +1,7 @@
+#include "applifecycle.h"
+#include "appregistry.h"
 #include "phoneconfig.h"
+#include "processlauncher.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -55,8 +58,9 @@ int main(int argc, char *argv[])
     const QCommandLineOption rootOpt(QStringLiteral("root"), QStringLiteral("System root directory."), QStringLiteral("dir"));
     const QCommandLineOption configOpt(QStringLiteral("config"), QStringLiteral("Path to phone.conf."), QStringLiteral("file"));
     const QCommandLineOption scaleOpt(QStringLiteral("scale"), QStringLiteral("Window scale in windowed mode (default 1.0)."), QStringLiteral("factor"), QStringLiteral("1.0"));
-    const QCommandLineOption shotOpt(QStringLiteral("screenshot"), QStringLiteral("Debug: save the output window to <file> after 2 s."), QStringLiteral("file"));
-    parser.addOptions({ rootOpt, configOpt, scaleOpt, shotOpt });
+    const QCommandLineOption shotOpt(QStringLiteral("screenshot"), QStringLiteral("Debug: save the output window to <file> after 4 s."), QStringLiteral("file"));
+    const QCommandLineOption launchOpt(QStringLiteral("launch"), QStringLiteral("Debug: launch <appId> right after startup."), QStringLiteral("appId"));
+    parser.addOptions({ rootOpt, configOpt, scaleOpt, shotOpt, launchOpt });
     parser.process(app);
 
     bool scaleOk = false;
@@ -85,8 +89,16 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    AppRegistry registry(config.appsDir(), phoneCurrentArch(), PHONE_SYSTEM_VERSION);
+    registry.rescan();
+    registry.setWatchEnabled(true);
+    QProcessLauncher processLauncher;
+    AppLifecycle lifecycle(config, &registry, &processLauncher, QString::fromLatin1(WaylandSocketName));
+
     QQmlApplicationEngine engine;
     QQmlContext *ctx = engine.rootContext();
+    ctx->setContextProperty(QStringLiteral("appRegistry"), &registry);
+    ctx->setContextProperty(QStringLiteral("appLifecycle"), &lifecycle);
     ctx->setContextProperty(QStringLiteral("phoneLogicalWidth"), LogicalWidth);
     ctx->setContextProperty(QStringLiteral("phoneLogicalHeight"), LogicalHeight);
     ctx->setContextProperty(QStringLiteral("phoneWindowScale"), scale);
@@ -99,9 +111,14 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    if (parser.isSet(launchOpt)) {
+        const QString appId = parser.value(launchOpt);
+        QTimer::singleShot(500, &lifecycle, [&lifecycle, appId] { lifecycle.launch(appId); });
+    }
+
     if (parser.isSet(shotOpt)) {
         const QString shotFile = parser.value(shotOpt);
-        QTimer::singleShot(2000, &app, [shotFile] {
+        QTimer::singleShot(4000, &app, [shotFile] {
             for (QWindow *w : QGuiApplication::topLevelWindows()) {
                 if (auto *qw = qobject_cast<QQuickWindow *>(w)) {
                     const bool ok = qw->grabWindow().save(shotFile);

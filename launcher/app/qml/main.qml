@@ -32,8 +32,57 @@ WaylandCompositor {
                 anchors.centerIn: parent
                 scale: win.contentScale
 
+                readonly property bool appShown: appLifecycle.foregroundWindow !== null
+
                 Wallpaper { anchors.fill: parent }
+
+                Desktop {
+                    anchors.fill: parent
+                    opacity: screen.appShown ? 0 : 1
+                    scale: screen.appShown ? 0.92 : 1
+                    enabled: !screen.appShown
+                    Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
+                    Behavior on scale { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
+                    onLaunchRequested: appLifecycle.launch(appId)
+                }
+
+                // 前台应用窗口
+                Item {
+                    id: appLayer
+                    anchors.fill: parent
+                    clip: true
+                    visible: opacity > 0
+                    opacity: screen.appShown ? 1 : 0
+                    scale: screen.appShown ? 1 : 0.92
+                    Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
+                    Behavior on scale { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
+
+                    Rectangle { anchors.fill: parent; color: "black" }
+
+                    ShellSurfaceItem {
+                        id: appSurface
+                        x: 0
+                        y: 0
+                        shellSurface: appLifecycle.foregroundWindow
+                        onShellSurfaceChanged: if (shellSurface) takeFocus()
+                    }
+                }
+
+                GestureBar {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    visible: screen.appShown
+                    onSwipedUp: appLifecycle.goHome()
+                }
             }
+        }
+    }
+
+    XdgShell {
+        onToplevelCreated: {
+            toplevel.sendFullscreen(Qt.size(Theme.screenWidth, Theme.screenHeight))
+            appLifecycle.windowCreated(xdgSurface.surface.client.processId, xdgSurface)
         }
     }
 }
