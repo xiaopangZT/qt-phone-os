@@ -19,6 +19,25 @@ class TestAppLifecycle : public QObject
     FakeLauncher *m_launcher = nullptr;
     AppLifecycle *m_lifecycle = nullptr;
 
+    // 启动应用并模拟它创建窗口。
+    void open(const QString &id, QObject *window)
+    {
+        QVERIFY(m_lifecycle->launch(id));
+        m_lifecycle->windowCreated(m_lifecycle->pidOf(id), window);
+    }
+
+    // 用指定的后台上限重建 AppLifecycle。
+    void useBackgroundLimit(int limit, int stepTimeoutMs = 3000)
+    {
+        const QString conf = QDir(m_tmp.path()).filePath("limit.conf");
+        writeFile(conf, QString("[lifecycle]\nbackgroundLimit=%1\ncloseTimeoutMs=%2\ntermTimeoutMs=%2\n")
+                            .arg(limit).arg(stepTimeoutMs).toUtf8());
+        m_config = PhoneConfig::load(conf, m_tmp.path());
+        QCOMPARE(m_config.backgroundLimit(), limit);
+        delete m_lifecycle;
+        m_lifecycle = new AppLifecycle(m_config, m_registry, m_launcher, "phone-test-0");
+    }
+
     QString appDir(const QString &id) const { return QDir(m_config.appsDir()).absoluteFilePath(id); }
 
 private slots:
@@ -196,6 +215,101 @@ private slots:
         // 退出后可以再次启动
         QVERIFY(m_lifecycle->launch("com.example.alpha"));
         QCOMPARE(m_launcher->started.size(), 2);
+    }
+
+    void runningAppsOrderedByRecentUse()
+    {
+        QObject wa, wb;
+        open("com.example.alpha", &wa);
+        open("com.example.beta", &wb);
+        QCOMPARE(m_lifecycle->runningApps(), QStringList({ "com.example.beta", "com.example.alpha" }));
+
+        m_lifecycle->goHome();
+        m_lifecycle->launch("com.example.alpha");  // 切回已运行的应用
+        QCOMPARE(m_lifecycle->runningApps(), QStringList({ "com.example.alpha", "com.example.beta" }));
+    }
+
+    void closedAppLeavesRunningList()
+    {
+        QObject wa, wb;
+        open("com.example.alpha", &wa);
+        open("com.example.beta", &wb);
+        QSignalSpy changed(m_lifecycle, &AppLifecycle::runningAppsChanged);
+
+        const qint64 pid = m_lifecycle->pidOf("com.example.alpha");
+        m_lifecycle->stop("com.example.alpha");
+        // 停止过程中就不再列出（卡片立即消失），不必等进程退出
+        QCOMPARE(m_lifecycle->runningApps(), QStringList({ "com.example.beta" }));
+        QVERIFY(changed.count() >= 1);
+
+        m_launcher->finish(pid);  // 应用响应 close 后退出
+        QCOMPARE(m_lifecycle->runningApps(), QStringList({ "com.example.beta" }));
+    }
+
+    void exceedingBackgroundLimitStopsLeastRecentlyUsed()
+    {
+        useBackgroundLimit(1);
+        installApp(m_config.appsDir(), "com.example.gamma", manifestJson("com.example.gamma"));
+        m_registry->rescan();
+        QSignalSpy closeReq(m_lifecycle, &AppLifecycle::closeRequested);
+
+        QObject wa, wb, wg;
+        open("com.example.alpha", &wa);
+        open("com.example.beta", &wb);  // 后台：alpha，未超限
+        QCOMPARE(closeReq.count(), 0);
+
+        open("com.example.gamma", &wg);  // 后台：beta、alpha，超限 1 个
+        QCOMPARE(closeReq.count(), 1);
+        QCOMPARE(closeReq.first().at(0).value<QObject *>(), &wa);
+
+        m_launcher->finish(m_lifecycle->pidOf("com.example.alpha"));
+        QCOMPARE(m_lifecycle->runningApps(), QStringList({ "com.example.gamma", "com.example.beta" }));
+    }
+
+    void goingHomeCountsFormerForegroundAsBackground()
+    {
+        useBackgroundLimit(1);
+        QSignalSpy closeReq(m_lifecycle, &AppLifecycle::closeRequested);
+        QObject wa, wb;
+        open("com.example.alpha", &wa);
+        open("com.example.beta", &wb);
+        QCOMPARE(closeReq.count(), 0);
+
+        m_lifecycle->goHome();  // 后台：beta、alpha
+        QCOMPARE(closeReq.count(), 1);
+        QCOMPARE(closeReq.first().at(0).value<QObject *>(), &wa);
+    }
+
+    void unkillableAppIsNotEvictedAgain()
+    {
+        useBackgroundLimit(1, 10);
+        installApp(m_config.appsDir(), "com.example.gamma", manifestJson("com.example.gamma"));
+        m_registry->rescan();
+        QSignalSpy stopped(m_lifecycle, &AppLifecycle::appStopped);
+        QObject wa, wb, wg;
+        open("com.example.alpha", &wa);
+        open("com.example.beta", &wb);
+        open("com.example.gamma", &wg);  // 淘汰 alpha，但它连 SIGKILL 都不理
+        QTRY_COMPARE(stopped.count(), 1);
+        QCOMPARE(m_launcher->killed.size(), 1);
+
+        m_lifecycle->launch("com.example.beta");  // 在 beta、gamma 之间切换，后台始终只有一个正常应用
+        m_lifecycle->launch("com.example.gamma");
+        QTest::qWait(50);
+        QCOMPARE(m_launcher->killed.size(), 1);  // 没有再对 alpha 走一遍停止流程
+        QCOMPARE(m_launcher->terminated.size(), 1);
+    }
+
+    void appStillStartingIsNotCountedAsBackground()
+    {
+        useBackgroundLimit(1);
+        QSignalSpy closeReq(m_lifecycle, &AppLifecycle::closeRequested);
+        QObject wa;
+        open("com.example.alpha", &wa);
+        m_lifecycle->goHome();  // 后台：alpha
+        m_lifecycle->launch("com.example.beta");  // 窗口还没出现
+        QCOMPARE(closeReq.count(), 0);
+        QVERIFY(m_launcher->terminated.isEmpty());
     }
 };
 

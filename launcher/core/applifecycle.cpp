@@ -34,8 +34,33 @@ AppLifecycle::AppLifecycle(const PhoneConfig &config, AppRegistry *registry, Pro
 
 QObject *AppLifecycle::foregroundWindow() const
 {
-    const auto it = m_running.constFind(m_foreground);
+    return windowOf(m_foreground);
+}
+
+QObject *AppLifecycle::windowOf(const QString &appId) const
+{
+    const auto it = m_running.constFind(appId);
     return it == m_running.constEnd() ? nullptr : it->window.data();
+}
+
+QVariantMap AppLifecycle::runningWindows() const
+{
+    QVariantMap map;
+    for (auto it = m_running.constBegin(); it != m_running.constEnd(); ++it) {
+        if (it->window)
+            map.insert(it.key(), QVariant::fromValue(it->window.data()));
+    }
+    return map;
+}
+
+QStringList AppLifecycle::runningApps() const
+{
+    QStringList apps;
+    for (const QString &appId : m_recent) {
+        if (!m_stopping.contains(appId))
+            apps << appId;
+    }
+    return apps;
 }
 
 qint64 AppLifecycle::pidOf(const QString &appId) const
@@ -120,6 +145,7 @@ bool AppLifecycle::launch(const QString &appId)
     }
     qCInfo(lcLifecycle) << "launched" << appId << "pid" << pid;
     m_running.insert(appId, Running { pid, nullptr });
+    touch(appId);
     return true;
 }
 
@@ -136,12 +162,15 @@ void AppLifecycle::stop(const QString &appId)
     auto *timer = new QTimer(this);
     timer->setSingleShot(true);
     m_stopping.insert(appId, timer);
+    emit runningAppsChanged();
 
     // 逐级升级：close → SIGTERM → SIGKILL。进程退出时 onProcessFinished 会清掉计时器。
     auto giveUp = [this, appId] {
         qCCritical(lcLifecycle) << appId << "still alive after SIGKILL, giving up waiting";
         if (QTimer *t = m_stopping.take(appId))
             t->deleteLater();
+        m_unkillable.insert(appId);
+        emit runningAppsChanged();  // 仍活着，重新列出
         emit appStopped(appId);
     };
     auto kill = [this, appId, pid, timer, giveUp] {
@@ -194,6 +223,7 @@ void AppLifecycle::windowCreated(qint64 pid, QObject *window)
     qCInfo(lcLifecycle) << "window created for" << appId;
     setForeground(appId);
     emit foregroundChanged();  // 窗口对象可能变化，即使前台 id 未变
+    emit runningAppsChanged();  // runningWindows 变了
 }
 
 QString AppLifecycle::appIdForPid(qint64 pid) const
@@ -207,10 +237,41 @@ QString AppLifecycle::appIdForPid(qint64 pid) const
 
 void AppLifecycle::setForeground(const QString &appId)
 {
-    if (m_foreground == appId)
+    if (!appId.isEmpty())
+        touch(appId);
+    if (m_foreground != appId) {
+        m_foreground = appId;
+        emit foregroundChanged();
+    }
+    enforceBackgroundLimit();
+}
+
+void AppLifecycle::enforceBackgroundLimit()
+{
+    // 后台应用：有窗口、不在前台、没有在停止中。还没出窗口的应用不计入。
+    int kept = 0;
+    QStringList victims;
+    for (const QString &appId : qAsConst(m_recent)) {
+        const auto it = m_running.constFind(appId);
+        if (appId == m_foreground || m_stopping.contains(appId) || m_unkillable.contains(appId)
+            || it == m_running.constEnd() || !it->window)
+            continue;
+        if (++kept > m_config.backgroundLimit())
+            victims << appId;
+    }
+    for (const QString &appId : qAsConst(victims)) {
+        qCInfo(lcLifecycle) << "background limit" << m_config.backgroundLimit() << "exceeded, stopping" << appId;
+        stop(appId);
+    }
+}
+
+void AppLifecycle::touch(const QString &appId)
+{
+    if (!m_recent.isEmpty() && m_recent.first() == appId)
         return;
-    m_foreground = appId;
-    emit foregroundChanged();
+    m_recent.removeOne(appId);
+    m_recent.prepend(appId);
+    emit runningAppsChanged();
 }
 
 void AppLifecycle::onProcessFinished(qint64 pid, int exitCode, bool crashed)
@@ -220,6 +281,9 @@ void AppLifecycle::onProcessFinished(qint64 pid, int exitCode, bool crashed)
         return;
     qCInfo(lcLifecycle) << appId << "exited, code" << exitCode << (crashed ? "(crashed)" : "");
     m_running.remove(appId);
+    m_unkillable.remove(appId);
+    if (m_recent.removeOne(appId))
+        emit runningAppsChanged();
     if (m_foreground == appId)
         setForeground(QString());
     emit appExited(appId, exitCode, crashed);
@@ -237,4 +301,5 @@ void AppLifecycle::onWindowDestroyed(QObject *window)
                 setForeground(QString());
         }
     }
+    emit runningAppsChanged();  // runningWindows 变了（QPointer 此时已清空）
 }

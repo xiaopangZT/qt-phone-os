@@ -23,6 +23,16 @@ QtObject {
     readonly property int gestureHandleWidth: 280
     readonly property int gestureHandleHeight: 12
     readonly property int gestureSwipeThreshold: 120
+    readonly property int gestureHoldThreshold: 80    // 上滑多远后停住才进入多任务
+    readonly property int gestureHoldMs: 250
+    readonly property int gestureHoldSlop: 16         // 停住时允许的抖动
+
+    // 多任务
+    readonly property real multitaskCardScale: 0.6
+    readonly property int multitaskCardSpacing: 40
+    readonly property int multitaskHeaderHeight: 80
+    readonly property int multitaskCloseThreshold: 200
+    readonly property color multitaskBackdrop: "#e6101014"
 
     // 商店
     readonly property color storeBackground: "#f2f2f7"

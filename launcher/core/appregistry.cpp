@@ -135,6 +135,21 @@ bool AppRegistry::isBuiltin(const QString &appId) const
     return std::any_of(m_builtins.begin(), m_builtins.end(), [&](const Builtin &b) { return b.id == appId; });
 }
 
+QVariantMap AppRegistry::get(const QString &appId) const
+{
+    const QHash<int, QByteArray> roles = roleNames();
+    for (int row = 0; row < rowCount(); ++row) {
+        const QModelIndex idx = index(row);
+        if (data(idx, AppIdRole).toString() != appId)
+            continue;
+        QVariantMap map;
+        for (auto it = roles.constBegin(); it != roles.constEnd(); ++it)
+            map.insert(QString::fromUtf8(it.value()), data(idx, it.key()));
+        return map;
+    }
+    return {};
+}
+
 const AppRegistry::Entry *AppRegistry::find(const QString &appId) const
 {
     for (const Entry &e : m_entries) {

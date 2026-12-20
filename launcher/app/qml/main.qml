@@ -45,6 +45,12 @@ WaylandCompositor {
                     confirmDialog.open("卸载“" + name + "”？", "应用和它的所有数据都会被删除。", "卸载")
                 }
 
+                function goHome() {
+                    multitask.shown = false
+                    storeOpen = false
+                    appLifecycle.goHome()
+                }
+
                 function openApp(appId) {
                     if (appId === "system.store") {
                         storeOpen = true
@@ -101,8 +107,19 @@ WaylandCompositor {
                         x: 0
                         y: 0
                         shellSurface: appLifecycle.foregroundWindow
-                        onShellSurfaceChanged: if (shellSurface) takeFocus()
+                        // 前台窗口是 surface 的主视图（多任务卡片只是附加视图）
+                        onShellSurfaceChanged: if (shellSurface) { setPrimary(); takeFocus() }
                     }
+                }
+
+                MultitaskView {
+                    id: multitask
+                    anchors.fill: parent
+                    onOpenRequested: {
+                        shown = false
+                        screen.openApp(appId)
+                    }
+                    onHomeRequested: screen.goHome()
                 }
 
                 ConfirmDialog {
@@ -112,15 +129,13 @@ WaylandCompositor {
                     onAccepted: packageManager.uninstall(screen.pendingUninstall)
                 }
 
+                // 桌面上也显示：上滑停住可以进入多任务
                 GestureBar {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    visible: screen.appShown || screen.storeOpen
-                    onSwipedUp: {
-                        screen.storeOpen = false
-                        appLifecycle.goHome()
-                    }
+                    onSwipedUp: screen.goHome()
+                    onHeldUp: multitask.shown = true
                 }
             }
         }

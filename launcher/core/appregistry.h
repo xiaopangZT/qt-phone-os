@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
+#include <QVariantMap>
 #include <QVector>
 
 class QFileSystemWatcher;
@@ -37,6 +38,8 @@ public:
 
     void addBuiltin(const QString &appId, const QString &name, const QUrl &iconUrl);
     Q_INVOKABLE bool isBuiltin(const QString &appId) const;
+    // 按 appId 取一行的全部角色（键为 roleNames），找不到时返回空表。
+    Q_INVOKABLE QVariantMap get(const QString &appId) const;
 
     void rescan();
     const Entry *find(const QString &appId) const;

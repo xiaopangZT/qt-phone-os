@@ -46,15 +46,15 @@
 | `PackageInstaller` | 下载到 `cache/downloads` → 校验 SHA256 → 读 tar 头检查路径和链接 → 解压到 `apps/.staging/<id>` → 校验 manifest（id/arch/minSystemVersion/versionCode/exec）→ 原子替换（已有旧版本时先挪开，失败挪回）→ 刷新注册表。卸载、更新见工单 05 |
 | `PackageManager` | 安装、更新、卸载的入口：要动的应用在运行时先经 `AppLifecycle::stop()` 停掉（xdg close → SIGTERM → SIGKILL，超时见 `phone.conf`），操作期间禁止启动它；卸载删除 `apps/<id>` 和 `data/<id>` |
 | `StoreClient` | 访问服务器 REST 接口，作为商店页面的模型（安装状态、进度、失败原因）；服务器地址来自 `phone.conf` 的 `[store] serverUrl` |
-| `AppLifecycle` | 用 QProcess 启动应用，把进程（pid）和 Wayland surface 对应起来；超过后台上限时按 LRU 关掉应用；处理崩溃和启动超时；记录日志 |
+| `AppLifecycle` | 用 QProcess 启动应用，把进程（pid）和 Wayland surface 对应起来；维护最近使用顺序，对 QML 暴露 `runningApps` / `runningWindows`（多任务卡片的数据源，停止中的不列出）；后台应用（有窗口、非前台、非停止中）超过上限时按 LRU 停掉；处理崩溃和启动超时；记录日志 |
 | `SystemService` | QtRemoteObjects 服务端（`local:phone.system`），第一阶段只有最小接口 |
 | QML 界面 | 状态栏（时间 / 网络 / 电量占位）、多页图标网格 + 毛玻璃 Dock、底部手势条、多任务卡片、商店页面、Toast 提示 |
 
 ### 3.1 交互
 
 - **回到桌面**：从底部手势条上滑。上滑后停住 → 进入多任务界面。
-- **多任务**：卡片横向排列，点卡片切回应用，上划卡片关闭应用（先 xdg close，超时后 SIGTERM，再超时 SIGKILL）。
-- **后台**：应用退到后台后继续运行，上限可配置（默认 4 个），超出时关掉最久未使用的。
+- **多任务**：卡片横向排列，最近使用的在最左，卡片显示应用窗口的实时画面（同一 surface 的第二个 `WaylandQuickItem`，不接收输入）。点卡片切回应用，上划卡片关闭应用（先 xdg close，超时后 SIGTERM，再超时 SIGKILL），点空白处回到桌面。内置商店不出现在多任务里。手势条在桌面上也显示，桌面上也能进入多任务。
+- **后台**：应用退到后台后继续运行，上限可配置（`[lifecycle] backgroundLimit`，默认 4 个，不含前台应用和还没出窗口的应用），超出时关掉最久未使用的。
 - **再次点击图标**：如果应用已在运行，切回它已有的窗口，不会启动第二个实例。
 - **崩溃**：移除窗口，回到桌面，弹出“xxx 已停止运行”。stdout/stderr 写入 `/opt/phone/logs/<id>.log`（单文件上限 1 MiB，只保留一份滚动旧文件）。
 - **启动超时**：启动后 10 秒内没有创建窗口 → 判定启动失败，杀掉进程并提示。

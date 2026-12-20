@@ -26,6 +26,7 @@
 - 调试参数：`launcher --launch <appId>` 让 Launcher 启动后自动打开指定应用。
 - 日志：`ssh tspi 'tail -50 /opt/phone/logs/launcher.log'`。应用的 stdout/stderr 目前也进这个文件；应用崩溃时 SDK 会打印 `*** phone-sdk: fatal signal` 和调用栈（Qt/系统库带符号名，应用自身的帧只有偏移，可以用宿主机上未 strip 的构建产物加 addr2line 解析）。系统日志在 `/var/log/messages`。
 - 前台调试运行：先执行 `S50phone stop`，再按 `deploy/S50phone` 里的方式设置好环境变量，然后用 `timeout` 运行 `/opt/phone/bin/launcher`。可以加上 `QT_LOGGING_RULES="qt.qpa.*=true;qt.scenegraph.general=true"` 打开详细日志。
+- 远程模拟操作：板子上没法远程触摸。可以临时在 `main.qml` 里加 `Timer` 来触发操作（比如 `screen.goHome()`、`multitask.shown = true`），编一个临时 Launcher 放到 `/tmp` 前台运行，配合 `--launch`、`--screenshot` 看效果，测完把代码还原。需要真实手势的验证请用户在板子上操作。
 - 远程查看画面：运行 `launcher --screenshot /tmp/shot.png`，4 秒后会把画面存成 PNG，再用 `scp -O tspi:/tmp/shot.png .` 拉回本地查看。
 - 显示状态：`mount -t debugfs none /sys/kernel/debug`（如果还没挂载），然后 `cat /sys/kernel/debug/dri/0/summary`。
 
