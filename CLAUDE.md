@@ -52,6 +52,12 @@
 - 交叉编译器输出的是中文（“错误：”）。过滤构建日志时不要只匹配 `error`，最好直接看构建的退出码。
 - 应用启动时打印 `qtvirtualkeyboard currently is not supported at client-side` 只是警告，可以忽略（ADR 0008）。
 
+## 新建应用
+
+- 新应用一律从模板生成：`tools/new-app.py <id> <显示名> [--dir 目录名]`。脚本会把 `apps/_template` 复制到 `apps/<目录名>`（默认取 id 的最后一段），并替换 id、名称和 target。开发约定见模板里的 `README.md`。
+- 顶层 CMake 会自动发现 `apps/*/CMakeLists.txt`，跳过 `_` 和 `.` 开头的目录，所以不需要手动改 CMake。
+- 改模板后要跑 `cd server && uv run pytest tests/test_new_app.py`：它会生成一个应用，单独编译，再用 phonepkg 校验。
+
 ## 服务器与打包（`server/`、`tools/phonepkg.py`）
 
 - Python 环境用 uv 管理，在 `server/` 下执行 `uv sync`；测试是 `cd server && uv run pytest`。

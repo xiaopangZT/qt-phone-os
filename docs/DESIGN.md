@@ -182,6 +182,8 @@ cmake --preset host && cmake --build --preset host
 
 服务器同时提供 x86_64 和 aarch64 两种包。
 
+新应用：`tools/new-app.py <id> <显示名>` 从 `apps/_template` 生成。模板包含 AppWindow 界面、一个注册给 QML 的 C++ 后端类（数据写在 dataDir），以及写明开发约定的 README。顶层 CMake 自动发现 `apps/*/CMakeLists.txt`（跳过 `_` 和 `.` 开头的目录）。
+
 ## 7. 部署
 
 - `deploy/S50phone`：禁用 Weston 的启动脚本，设置 `XDG_RUNTIME_DIR` 和 eglfs 相关环境变量，然后在守护循环里运行 Launcher，崩溃后 1 秒自动重启。
@@ -213,5 +215,4 @@ docs/        本文档 + adr/
 
 ## 10. 参考
 
-- `/home/xiaopangxianren/Projects/C_C++/qt-comprehensive-case-study`：可以复用的部分有一个应用一个进程、QtRemoteObjects 的 `.rep` 写法、应用模板、单实例锁和 init 脚本。要换掉的部分有静态的 `.cfg` 注册表和用 `pidof` 防重复启动。
 - 合成器写法可参考 Qt 官方 `qtwayland/examples/wayland`（尤其是 `pure-qml` 和 `multi-output`）、Nemo Mobile / Lipstick 以及 AsteroidOS。

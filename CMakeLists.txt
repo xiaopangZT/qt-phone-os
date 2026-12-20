@@ -25,7 +25,17 @@ endif()
 add_subdirectory(sdk)
 add_subdirectory(launcher)
 if(PHONE_BUILD_APPS)
-  add_subdirectory(apps/hello)
+  # 自动发现 apps/<目录>/CMakeLists.txt；跳过 _ 和 . 开头的目录（_template 是 tools/new-app.py 的模板）。
+  # CONFIGURE_DEPENDS：新加应用后直接 cmake --build 也会重新配置。
+  file(GLOB phone_app_lists CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/apps/*/CMakeLists.txt")
+  list(SORT phone_app_lists)
+  foreach(app_list IN LISTS phone_app_lists)
+    get_filename_component(app_dir "${app_list}" DIRECTORY)
+    get_filename_component(app_name "${app_dir}" NAME)
+    if(NOT app_name MATCHES "^[_.]")
+      add_subdirectory("${app_dir}")
+    endif()
+  endforeach()
 endif()
 
 if(PHONE_BUILD_TESTS)
