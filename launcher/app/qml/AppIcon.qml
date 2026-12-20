@@ -7,6 +7,7 @@ Item {
     property string label
     property bool editing: false     // 编辑态：抖动，可卸载的显示删除按钮
     property bool removable: true
+    property bool showLabel: true    // Dock 里不显示名字
     signal clicked()
     signal longPressed()
     signal removeClicked()
@@ -16,7 +17,7 @@ Item {
         anchors.centerIn: parent
         spacing: 16
         scale: tap.pressed && !root.editing ? 0.88 : 1.0
-        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutBack } }
+        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutBack; easing.overshoot: Theme.bounceOvershoot } }
 
         // 编辑态抖动；起始方向按位置错开，免得所有图标同步摆动
         rotation: 0
@@ -34,18 +35,25 @@ Item {
             height: Theme.iconSize
             anchors.horizontalCenter: parent.horizontalCenter
             Image {
+                id: iconImage
                 anchors.fill: parent
                 source: root.iconUrl
-                visible: status === Image.Ready
+                visible: false   // 由下面的圆角遮罩显示
                 sourceSize: Qt.size(Theme.iconSize, Theme.iconSize)
                 smooth: true
+            }
+            RoundedMask {
+                anchors.fill: parent
+                source: iconImage
+                radius: Theme.iconSize * Theme.iconRadiusRatio
+                visible: iconImage.status === Image.Ready
             }
             // 无图标时的占位
             Rectangle {
                 anchors.fill: parent
-                radius: Theme.iconSize * 0.22
+                radius: Theme.iconSize * Theme.iconRadiusRatio
                 color: "#8e8e93"
-                visible: root.iconUrl.toString() === ""
+                visible: iconImage.status !== Image.Ready   // 没有图标或加载失败
                 Text {
                     anchors.centerIn: parent
                     text: root.label.length > 0 ? root.label.charAt(0) : "?"
@@ -59,6 +67,7 @@ Item {
             width: Theme.iconSize + 60
             anchors.horizontalCenter: parent.horizontalCenter
             horizontalAlignment: Text.AlignHCenter
+            visible: root.showLabel
             elide: Text.ElideRight
             text: root.label
             color: Theme.iconLabelColor

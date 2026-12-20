@@ -41,14 +41,15 @@
 
 | 模块 | 职责 |
 |---|---|
-| `Theme`（QML 单例） | 颜色、圆角、尺寸、动画曲线。逻辑分辨率 1080×1240 |
+| `Theme`（QML 单例） | 颜色、圆角、尺寸、动画曲线。逻辑分辨率 1080×1240；桌面网格的行数按屏幕高度减去状态栏、页码点、Dock、手势条后计算（目前是 4 列 × 3 行） |
+| `BoardStatus` | 板级状态（电池、网络、背光）的接口。真板子上用 `SysfsBoardStatus`，读 `/sys/class/{power_supply,net,backlight}` 和 `/proc/net/wireless`，每 5 秒轮询一次：operstate 为 `up` 的网卡才算连上，优先显示 WiFi，信号按 dBm 分成 0–3 格；设置背光时不低于 5%，也不碰 `bl_power`。宿主机仿真用 `FakeBoardStatus`，数据会自己变化 |
 | `AppRegistry` | 扫描 `/opt/phone/apps/*/manifest.json`，提供应用列表模型；内置应用（商店，id `system.store`）以虚拟条目注入，安装目录里占用内置 id 的应用被忽略 |
 | `PackageInstaller` | 下载到 `cache/downloads` → 校验 SHA256 → 读 tar 头检查路径和链接 → 解压到 `apps/.staging/<id>` → 校验 manifest（id/arch/minSystemVersion/versionCode/exec）→ 原子替换（已有旧版本时先挪开，失败挪回）→ 刷新注册表。卸载、更新见工单 05 |
 | `PackageManager` | 安装、更新、卸载的入口：要动的应用在运行时先经 `AppLifecycle::stop()` 停掉（xdg close → SIGTERM → SIGKILL，超时见 `phone.conf`），操作期间禁止启动它；卸载删除 `apps/<id>` 和 `data/<id>` |
 | `StoreClient` | 访问服务器 REST 接口，作为商店页面的模型（安装状态、进度、失败原因）；服务器地址来自 `phone.conf` 的 `[store] serverUrl` |
 | `AppLifecycle` | 用 QProcess 启动应用，把进程（pid）和 Wayland surface 对应起来；维护最近使用顺序，对 QML 暴露 `runningApps` / `runningWindows`（多任务卡片的数据源，停止中的不列出）；后台应用（有窗口、非前台、非停止中）超过上限时按 LRU 停掉；处理崩溃和启动超时；记录日志 |
 | `SystemService` | QtRemoteObjects 服务端（`local:phone.system`），接口见 `sdk/ipc/phonesystem.rep`：`requestHome`、`launchApp` 只接受前台应用的调用；`showToast` 任何应用都可以调用；系统信息是只读属性。内置应用的打开、回桌面、Toast 通过信号交给界面处理。只在找到 QtRemoteObjects 时编译（宿主机没有） |
-| QML 界面 | 状态栏（时间 / 网络 / 电量占位）、多页图标网格 + 毛玻璃 Dock、底部手势条、多任务卡片、商店页面、Toast 提示 |
+| QML 界面 | 状态栏（时间 / 网络 / 电量，只在桌面、商店、多任务上显示；没有电池时显示插头）、多页图标网格（左右翻页 + 页码点）、毛玻璃 Dock（`[desktop] dock` 配置，默认是商店，Dock 里的应用不在网格里重复出现）、底部手势条、多任务卡片、商店页面、Toast 提示 |
 
 ### 3.1 交互
 
@@ -62,7 +63,7 @@
 
 ### 3.2 视觉
 
-类 iOS 的设计语言：圆角图标网格、毛玻璃 Dock、弹性动画。图标、壁纸、字体都用自制或开源素材，不使用 Apple 的素材。
+类 iOS 的设计语言：圆角图标网格、毛玻璃 Dock、弹性动画。图标、壁纸、字体都用自制或开源素材，不使用 Apple 的素材，每个素材的来源登记在 `docs/ASSETS.md`。圆角图标和毛玻璃用自写的 ShaderEffect 实现（宿主机没有 QtGraphicalEffects）。
 
 ## 4. 应用模型
 

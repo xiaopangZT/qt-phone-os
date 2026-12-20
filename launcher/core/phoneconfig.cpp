@@ -60,6 +60,15 @@ PhoneConfig PhoneConfig::load(const QString &configPath, const QString &rootOver
     cfg.m_closeTimeoutMs = readPositiveInt(s, QStringLiteral("lifecycle/closeTimeoutMs"), DefaultCloseTimeoutMs);
     cfg.m_termTimeoutMs = readPositiveInt(s, QStringLiteral("lifecycle/termTimeoutMs"), DefaultTermTimeoutMs);
 
+    // QSettings 把含逗号的值解析成列表，不含逗号的是单个字符串
+    const QString dockKey = QStringLiteral("desktop/dock");
+    const QStringList dockRaw = s.contains(dockKey) ? s.value(dockKey).toStringList() : QStringList { QStringLiteral("system.store") };
+    for (const QString &raw : dockRaw) {
+        const QString id = raw.trimmed();
+        if (!id.isEmpty() && !cfg.m_dockApps.contains(id) && cfg.m_dockApps.size() < MaxDockApps)
+            cfg.m_dockApps << id;
+    }
+
     return cfg;
 }
 

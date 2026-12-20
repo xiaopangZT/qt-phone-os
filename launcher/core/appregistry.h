@@ -19,6 +19,8 @@ class AppRegistry : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    // 全部应用 id，按列表顺序（内置在前）；每次扫描后更新。
+    Q_PROPERTY(QStringList appIds READ appIds NOTIFY scanned)
 
 public:
     enum Role { AppIdRole = Qt::UserRole + 1, NameRole, IconUrlRole, VersionRole, DescriptionRole, BuiltinRole };
@@ -43,6 +45,7 @@ public:
 
     void rescan();
     const Entry *find(const QString &appId) const;
+    QStringList appIds() const;
     QStringList lastScanErrors() const { return m_lastErrors; }
 
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;

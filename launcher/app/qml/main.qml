@@ -61,16 +61,18 @@ WaylandCompositor {
                     }
                 }
 
-                Wallpaper { anchors.fill: parent }
+                Wallpaper { id: wallpaper; anchors.fill: parent }
 
                 Desktop {
                     anchors.fill: parent
+                    backdrop: wallpaper
                     readonly property bool covered: screen.appShown || screen.storeOpen
                     opacity: covered ? 0 : 1
                     scale: covered ? 0.92 : 1
                     enabled: !covered
                     Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
-                    Behavior on scale { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
+                    // 回到桌面时图标轻微回弹
+                    Behavior on scale { NumberAnimation { duration: Theme.animBounce; easing.type: Easing.OutBack; easing.overshoot: Theme.bounceOvershoot } }
                     onLaunchRequested: screen.openApp(appId)
                     onUninstallRequested: screen.confirmUninstall(appId, name)
                 }
@@ -127,6 +129,16 @@ WaylandCompositor {
                     anchors.fill: parent
                     z: 10
                     onAccepted: packageManager.uninstall(screen.pendingUninstall)
+                }
+
+                // 状态栏：桌面、商店、多任务上显示；应用全屏时隐藏
+                StatusBar {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    z: 15
+                    visible: !screen.appShown || multitask.shown
+                    color: screen.storeOpen && !multitask.shown ? Theme.statusDark : Theme.statusLight
                 }
 
                 Toast {

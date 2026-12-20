@@ -10,11 +10,35 @@ QtObject {
     readonly property color wallpaperBottom: "#f8cdda"
     readonly property color wallpaperGlow: "#ffffff"
 
-    // 桌面
-    readonly property int desktopTopMargin: 110
+    // 状态栏
+    readonly property int statusBarHeight: 56
+    readonly property int statusBarMargin: 48
+    readonly property int statusBarFontSize: 30
+    readonly property color statusLight: "#ffffff"    // 深色背景上（桌面、多任务）
+    readonly property color statusDark: "#1c1c1e"     // 浅色背景上（商店）
+    readonly property color batteryLow: "#ff3b30"
+    readonly property color batteryCharging: "#34c759"
+
+    // 桌面：多页图标网格，行列数按逻辑分辨率算
+    readonly property int desktopTopMargin: 24
     readonly property int desktopColumns: 4
     readonly property int iconSize: 176
-    readonly property int iconCellHeight: 290
+    readonly property real iconRadiusRatio: 0.225    // 圆角 = 边长 × 比例
+    readonly property int iconCellHeight: 270
+    readonly property int pageIndicatorHeight: 48
+    readonly property int pageDotSize: 14
+    readonly property int desktopRows: Math.max(1, Math.floor(
+        (screenHeight - statusBarHeight - desktopTopMargin - pageIndicatorHeight
+         - dockHeight - dockBottomMargin - gestureBarHeight) / iconCellHeight))
+    readonly property int iconsPerPage: desktopColumns * desktopRows
+
+    // Dock（毛玻璃）
+    readonly property int dockHeight: 216
+    readonly property int dockSideMargin: 24
+    readonly property int dockBottomMargin: 16
+    readonly property int dockRadius: 64
+    readonly property color dockTint: "#66ffffff"     // 叠在模糊壁纸上的白色，alpha 即混合比例
+    readonly property int glassDownsample: 10          // 毛玻璃先缩小这么多倍再模糊
     readonly property int iconLabelSize: 30
     readonly property color iconLabelColor: "#ffffff"
 
@@ -55,5 +79,7 @@ QtObject {
     readonly property color toastBackground: "#e61c1c1e"
 
     readonly property int animFast: 150
+    readonly property int animBounce: 420
+    readonly property real bounceOvershoot: 1.6
     readonly property int animNormal: 280
 }

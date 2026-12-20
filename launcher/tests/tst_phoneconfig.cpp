@@ -31,6 +31,31 @@ private slots:
         QVERIFY(cfg.serverUrl().isEmpty());
     }
 
+    void dockDefaultsToStore()
+    {
+        QTemporaryDir tmp;
+        const PhoneConfig cfg = PhoneConfig::load(tmp.filePath("nope.conf"));
+        QCOMPARE(cfg.dockApps(), QStringList({ "system.store" }));
+    }
+
+    void dockReadsListTrimsDedupsAndCapsAtFour()
+    {
+        QTemporaryDir tmp;
+        const QString conf = tmp.filePath("phone.conf");
+        writeFile(conf, "[desktop]\ndock=com.a, system.store ,com.a,com.b,com.c,com.d\n");
+        QCOMPARE(PhoneConfig::load(conf).dockApps(), QStringList({ "com.a", "system.store", "com.b", "com.c" }));
+    }
+
+    void dockCanBeSingleOrEmpty()
+    {
+        QTemporaryDir tmp;
+        const QString conf = tmp.filePath("phone.conf");
+        writeFile(conf, "[desktop]\ndock=com.a\n");
+        QCOMPARE(PhoneConfig::load(conf).dockApps(), QStringList({ "com.a" }));
+        writeFile(conf, "[desktop]\ndock=\n");
+        QCOMPARE(PhoneConfig::load(conf).dockApps(), QStringList());
+    }
+
     void readsAllKeys()
     {
         QTemporaryDir tmp;

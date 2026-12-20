@@ -1,5 +1,6 @@
 #include "applifecycle.h"
 #include "appregistry.h"
+#include "boardstatus.h"
 #include "packageinstaller.h"
 #include "packagemanager.h"
 #include "phoneconfig.h"
@@ -125,6 +126,15 @@ int main(int argc, char *argv[])
 
     qmlRegisterUncreatableType<StoreClient>("Phone.Launcher", 1, 0, "StoreClient", QStringLiteral("enum only"));
 
+#ifdef PHONE_BOARD_SYSFS
+    SysfsBoardStatus board;
+    board.startPolling(5000);
+#else
+    FakeBoardStatus board;
+    board.startPolling(2000);
+#endif
+    qmlRegisterUncreatableType<BoardStatus>("Phone.Launcher", 1, 0, "BoardStatus", QStringLiteral("enum only"));
+
     QQmlApplicationEngine engine;
     QQmlContext *ctx = engine.rootContext();
     ctx->setContextProperty(QStringLiteral("appRegistry"), &registry);
@@ -132,6 +142,8 @@ int main(int argc, char *argv[])
     ctx->setContextProperty(QStringLiteral("storeClient"), &store);
     ctx->setContextProperty(QStringLiteral("packageManager"), &packages);
     ctx->setContextProperty(QStringLiteral("systemService"), systemServiceObject);
+    ctx->setContextProperty(QStringLiteral("boardStatus"), &board);
+    ctx->setContextProperty(QStringLiteral("dockApps"), config.dockApps());
     ctx->setContextProperty(QStringLiteral("phoneLogicalWidth"), LogicalWidth);
     ctx->setContextProperty(QStringLiteral("phoneLogicalHeight"), LogicalHeight);
     ctx->setContextProperty(QStringLiteral("phoneWindowScale"), scale);

@@ -7,3 +7,6 @@ StorePage 1.0 StorePage.qml
 ConfirmDialog 1.0 ConfirmDialog.qml
 MultitaskView 1.0 MultitaskView.qml
 Toast 1.0 Toast.qml
+StatusBar 1.0 StatusBar.qml
+RoundedMask 1.0 RoundedMask.qml
+FrostedGlass 1.0 FrostedGlass.qml

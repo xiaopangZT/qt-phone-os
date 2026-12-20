@@ -10,6 +10,9 @@
         <file>ConfirmDialog.qml</file>
         <file>MultitaskView.qml</file>
         <file>Toast.qml</file>
+        <file>StatusBar.qml</file>
+        <file>RoundedMask.qml</file>
+        <file>FrostedGlass.qml</file>
         <file>icons/store.svg</file>
         <file>qmldir</file>
     </qresource>

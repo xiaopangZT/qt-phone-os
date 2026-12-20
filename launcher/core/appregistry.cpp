@@ -150,6 +150,14 @@ QVariantMap AppRegistry::get(const QString &appId) const
     return {};
 }
 
+QStringList AppRegistry::appIds() const
+{
+    QStringList ids;
+    for (int row = 0; row < rowCount(); ++row)
+        ids << data(index(row), AppIdRole).toString();
+    return ids;
+}
+
 const AppRegistry::Entry *AppRegistry::find(const QString &appId) const
 {
     for (const Entry &e : m_entries) {
