@@ -15,11 +15,12 @@ endif()
 
 set(ASSISTANT_VERSION 1.0.0)
 
-# 宿主机：apt install libopus-dev libqt5websockets5-dev libpulse-dev
+# 宿主机：apt install libopus-dev libqt5websockets5-dev libpulse-dev libasound2-dev
 find_package(Qt5 5.15 REQUIRED COMPONENTS Network WebSockets)
 find_path(OPUS_INCLUDE_DIR opus/opus.h REQUIRED)
 find_library(OPUS_LIBRARY opus REQUIRED)
 find_library(PULSE_LIBRARY pulse REQUIRED)
+find_library(ASOUND_LIBRARY asound REQUIRED)
 
 add_library(assistantcore STATIC
   src/appsettings.cpp src/appsettings.h
@@ -38,7 +39,7 @@ add_library(assistantcore STATIC
   src/xiaozhiclient.cpp src/xiaozhiclient.h)
 set_target_properties(assistantcore PROPERTIES AUTOMOC ON)
 target_include_directories(assistantcore PUBLIC src PRIVATE ${OPUS_INCLUDE_DIR})
-target_link_libraries(assistantcore PUBLIC Qt5::Core Qt5::Network Qt5::WebSockets ${OPUS_LIBRARY} ${PULSE_LIBRARY})
+target_link_libraries(assistantcore PUBLIC Qt5::Core Qt5::Network Qt5::WebSockets ${OPUS_LIBRARY} ${PULSE_LIBRARY} ${ASOUND_LIBRARY})
 
 add_executable(assistant main.cpp qml.qrc)
 target_link_libraries(assistant PRIVATE assistantcore)

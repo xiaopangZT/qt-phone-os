@@ -54,7 +54,7 @@ int main(int argc, char *argv[])
             b->preview(preview);
         backend = std::move(b);
     } else {
-        auto b = std::make_unique<VoiceBackend>(&settings, &peripherals, std::make_unique<PulseAudioIo>(), QStringLiteral(ASSISTANT_VERSION));
+        auto b = std::make_unique<VoiceBackend>(&settings, &peripherals, std::make_unique<SystemAudioIo>(), QStringLiteral(ASSISTANT_VERSION));
         QObject::connect(&peripherals, &PeripheralManager::reloaded, b.get(), &VoiceBackend::refreshTools);
         b->start();
         backend = std::move(b);

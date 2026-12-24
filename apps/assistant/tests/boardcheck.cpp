@@ -20,7 +20,7 @@ static QTextStream out(stdout);
 static int checkMic(QCoreApplication &app, RealBoardIo &io)
 {
     Peripherals::openAudioPaths(&io);
-    PulseAudioIo audio;
+    SystemAudioIo audio;
     VoiceEncoder encoder;
     QElapsedTimer clock;
     int frames = 0, bytes = 0;
@@ -53,7 +53,7 @@ static int checkMic(QCoreApplication &app, RealBoardIo &io)
 static int checkTone(QCoreApplication &app, RealBoardIo &io)
 {
     Peripherals::openAudioPaths(&io);
-    PulseAudioIo audio;
+    SystemAudioIo audio;
     QObject::connect(&audio, &AudioIo::failed, [&](const QString &e) { out << "failed: " << e << Qt::endl; app.exit(1); });
     QElapsedTimer clock;
     QObject::connect(&audio, &AudioIo::playbackFinished, [&] {
@@ -69,6 +69,39 @@ static int checkTone(QCoreApplication &app, RealBoardIo &io)
     audio.play(pcm);
     audio.finishPlayback();
     QTimer::singleShot(5000, &app, [&] { out << "timeout" << Qt::endl; app.exit(1); });
+    return app.exec();
+}
+
+// 对话的真实节奏：录一段、放一段，立刻再来，中间不停顿
+static int checkTurns(QCoreApplication &app, RealBoardIo &io)
+{
+    Peripherals::openAudioPaths(&io);
+    SystemAudioIo audio;
+    int turn = 0, frames = 0;
+    bool ok = true;
+    const auto record = [&] {
+        frames = 0;
+        audio.startCapture();
+        QTimer::singleShot(600, &app, [&] {
+            audio.stopCapture();
+            ok = ok && frames >= 7;
+            out << "turn " << turn << ": " << frames << " frames, ";
+            audio.startPlayback(24000);
+            audio.play(QByteArray(24000, '\0'));  // 0.5 秒静音
+            audio.finishPlayback();
+        });
+    };
+    QObject::connect(&audio, &AudioIo::failed, [&](const QString &e) { out << "failed: " << e << Qt::endl; app.exit(1); });
+    QObject::connect(&audio, &AudioIo::frameCaptured, [&] { ++frames; });
+    QObject::connect(&audio, &AudioIo::playbackFinished, &app, [&] {
+        out << "played" << Qt::endl;
+        if (++turn == 5)
+            app.exit(ok ? 0 : 1);
+        else
+            record();
+    }, Qt::QueuedConnection);
+    record();
+    QTimer::singleShot(12000, &app, [&] { out << "timeout" << Qt::endl; app.exit(1); });
     return app.exec();
 }
 
@@ -95,6 +128,8 @@ int main(int argc, char *argv[])
         return checkMic(app, io);
     if (what == "tone")
         return checkTone(app, io);
+    if (what == "turns")
+        return checkTurns(app, io);
     if (what == "led") {
         bool ok = true;
         for (const char *color : { "red", "green", "blue", "white", "off", "blink" }) {
@@ -105,6 +140,6 @@ int main(int argc, char *argv[])
     }
     if (what == "query")  // 只读
         return call(io, "volume", {}) && call(io, "brightness", {}) ? 0 : 1;
-    out << "usage: assistant_boardcheck ssl|mic|tone|led|query" << Qt::endl;
+    out << "usage: assistant_boardcheck ssl|mic|tone|turns|led|query" << Qt::endl;
     return 2;
 }

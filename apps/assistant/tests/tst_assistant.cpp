@@ -297,6 +297,28 @@ private slots:
         QCOMPARE(io.lastWrite, QByteArray::fromHex("10"));
     }
 
+    void downsamples()
+    {
+        const auto gain = [](double hz) {
+            Downsampler d;
+            QVector<qint16> in(48000 * 2);
+            for (int i = 0; i < 48000; ++i)
+                in[2 * i] = in[2 * i + 1] = qint16(10000 * std::sin(2 * M_PI * hz * i / 48000));
+            QByteArray out;
+            for (int i = 0; i < 48000; i += 960)
+                out += d.process(in.constData() + 2 * i, 960);
+            const auto *s = reinterpret_cast<const qint16 *>(out.constData());
+            double sum = 0;
+            for (int i = 0; i < out.size() / 2; ++i)
+                sum += double(s[i]) * s[i];
+            return out.size() == 32000 ? std::sqrt(sum / 16000) / (10000 / std::sqrt(2)) : -1;
+        };
+        QVERIFY(std::fabs(gain(1000) - 1) < 0.02);
+        QVERIFY(gain(3000) > 0.97);
+        const double alias = gain(12000);
+        QVERIFY(alias >= 0 && alias < 0.02);
+    }
+
     // 错误的条目不影响其他条目；退出时按 on_exit 处理
     void managerLoadsAndReloads()
     {
