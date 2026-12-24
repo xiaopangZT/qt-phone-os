@@ -205,6 +205,7 @@ server/      FastAPI 服务
 tools/       phonepkg.py
 apps/hello/  示例应用（验证整条流程）
 apps/settings/ 设置应用（WLAN、声音、亮度；直接访问硬件，见 ADR 0010）
+apps/assistant/ 语音助手（对接小智；设备端 MCP 控制外设，见 ADR 0011）
 deploy/      init 脚本、默认配置
 docs/        本文档 + adr/
 ```

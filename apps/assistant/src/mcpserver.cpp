@@ -1,5 +1,6 @@
 #include "mcpserver.h"
 
+#include <QDebug>
 #include <QJsonArray>
 #include <QJsonDocument>
 
@@ -81,6 +82,7 @@ void McpServer::handle(const QJsonObject &payload, std::function<void(QJsonObjec
         reply(errorReply(validId ? id : QJsonValue(), -32600, QStringLiteral("Invalid request")));
         return;
     }
+    qInfo().noquote() << "mcp request:" << method << payload.value("params").toObject().value("name").toString();
     if (!payload.contains("id"))
         return;  // 通知（如 notifications/initialized）
 
@@ -160,6 +162,7 @@ void McpServer::handle(const QJsonObject &payload, std::function<void(QJsonObjec
             page = next;
         }
         result.insert("tools", page);
+        qInfo() << "mcp tools listed:" << page.size() << "of" << tools.size();
         reply(succeed(result));
     } else if (method == QLatin1String("tools/call")) {
         const QString name = params.value("name").toString();

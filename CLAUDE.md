@@ -65,6 +65,13 @@
 - 真机检查工具 `settings_boardcheck`，用法见 `apps/settings/README.md`。改 WiFi 代码后，断网类测试要先在板子上用 `nohup` 放一个定时恢复（还原 `/etc/wpa_supplicant.conf` 并重启），因为板子只能通过 WiFi 登录。
 - `SELECT_NETWORK` 会禁用其他所有网络。`SAVE_CONFIG` 之前必须先重新启用它们，否则重启后可能连不上网。
 
+## 语音助手（`apps/assistant`）
+
+- 对接小智，在应用进程内作为 MCP 服务端直接控制外设（ADR 0011）。宿主机要装 `libopus-dev libqt5websockets5-dev libpulse-dev libasound2-dev`。外设配置、调试变量和真机检查工具的用法见 `apps/assistant/README.md`。
+- 板子上 PulseAudio 不能在放音设备还开着时启动录音，录音流会停在 PREPARED。录音要直接用 ALSA `hw:0,0`，48 kHz、双声道，麦克风只在左声道。
+- 用户只能使用 `src/pinmap.cpp` 白名单里的引脚。GPIO3_C1 是屏幕复位脚，不要在任何测试里操作它。没有用户确认，也不要切换排针上的引脚，因为上面可能接着东西。
+- 真实后端启动时会用板子的网卡地址连接官方服务器。只看界面时，加上 `PHONE_APPENV_PHONE_ASSISTANT_BACKEND=mock`。
+
 ## 服务器与打包（`server/`、`tools/phonepkg.py`）
 
 - Python 环境用 uv 管理，在 `server/` 下执行 `uv sync`；测试是 `cd server && uv run pytest`。
