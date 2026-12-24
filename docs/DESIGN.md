@@ -44,7 +44,7 @@
 | `Theme`（QML 单例） | 颜色、圆角、尺寸、动画曲线。逻辑分辨率 1080×1240；桌面网格的行数按屏幕高度减去状态栏、页码点、Dock、手势条后计算（目前是 4 列 × 3 行） |
 | `BoardStatus` | 板级状态（电池、网络、背光）的接口。真板子上用 `SysfsBoardStatus`，读 `/sys/class/{power_supply,net,backlight}` 和 `/proc/net/wireless`，每 5 秒轮询一次：operstate 为 `up` 的网卡才算连上，优先显示 WiFi，信号按 dBm 分成 0–3 格；设置背光时不低于 5%，也不碰 `bl_power`。宿主机仿真用 `FakeBoardStatus`，数据会自己变化 |
 | `AppRegistry` | 扫描 `/opt/phone/apps/*/manifest.json`，提供应用列表模型；内置应用（商店，id `system.store`）以虚拟条目注入，安装目录里占用内置 id 的应用被忽略 |
-| `PackageInstaller` | 下载到 `cache/downloads` → 校验 SHA256 → 读 tar 头检查路径和链接 → 解压到 `apps/.staging/<id>` → 校验 manifest（id/arch/minSystemVersion/versionCode/exec）→ 原子替换（已有旧版本时先挪开，失败挪回）→ 刷新注册表。卸载、更新见工单 05 |
+| `PackageInstaller` | 下载到 `cache/downloads` → 校验 SHA256 → 读 tar 头检查路径和链接 → 解压到 `apps/.staging/<id>` → 校验 manifest（id/arch/minSystemVersion/versionCode/exec）→ fsync 文件内容 → 原子替换（已有旧版本时先挪开，失败挪回）→ fsync `apps/` → 刷新注册表。卸载、更新见工单 05 |
 | `PackageManager` | 安装、更新、卸载的入口：要动的应用在运行时先经 `AppLifecycle::stop()` 停掉（xdg close → SIGTERM → SIGKILL，超时见 `phone.conf`），操作期间禁止启动它；卸载删除 `apps/<id>` 和 `data/<id>` |
 | `StoreClient` | 访问服务器 REST 接口，作为商店页面的模型（安装状态、进度、失败原因）；服务器地址来自 `phone.conf` 的 `[store] serverUrl`。商店设置页经 `saveServerUrl()` 修改地址：校验（`PhoneConfig::normalizeServerUrl`，可省略 `http://`）→ 只改写 phone.conf 里那一行（注释保留）→ 清空列表并从新地址刷新 → 同步给系统服务的 `serverUrl`。`testConnection()` 用未保存的地址请求列表接口 |
 | `AppLifecycle` | 用 QProcess 启动应用，把进程（pid）和 Wayland surface 对应起来；维护最近使用顺序，对 QML 暴露 `runningApps` / `runningWindows`（多任务卡片的数据源，停止中的不列出）；后台应用（有窗口、非前台、非停止中）超过上限时按 LRU 停掉；处理崩溃和启动超时；记录日志 |
@@ -205,6 +205,7 @@ server/      FastAPI 服务
 tools/       phonepkg.py
 apps/hello/  示例应用（验证整条流程）
 apps/settings/ 设置应用（WLAN、声音、亮度；直接访问硬件，见 ADR 0010）
+apps/assistant/ 语音助手（对接小智；设备端 MCP 控制外设，见 ADR 0011）
 deploy/      init 脚本、默认配置
 docs/        本文档 + adr/
 ```

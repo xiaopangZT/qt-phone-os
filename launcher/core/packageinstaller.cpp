@@ -6,15 +6,21 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QProcess>
+#include <QThread>
 #include <QTimer>
 
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
 #include <functional>
+#include <unistd.h>
 
 Q_LOGGING_CATEGORY(lcInstaller, "phone.installer")
 
@@ -56,6 +62,31 @@ QString checkEntries(const QVector<TarEntry> &entries)
     return QString();
 }
 
+// 把一个文件或目录写进存储。成功返回空字符串。
+QString syncPath(const QString &path)
+{
+    const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    const bool ok = fd >= 0 && ::fsync(fd) == 0;
+    const int error = errno;
+    if (fd >= 0)
+        ::close(fd);
+    return ok ? QString() : QStringLiteral("写入存储失败：%1").arg(QString::fromLocal8Bit(strerror(error)));
+}
+
+// 同步整个目录树。符号链接本身没有内容，随所在目录一起落盘。
+QString syncTree(const QString &root)
+{
+    QDirIterator it(root, QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        if (it.fileInfo().isSymLink())
+            continue;
+        if (const QString e = syncPath(path); !e.isEmpty())
+            return e;
+    }
+    return syncPath(root);
+}
+
 } // namespace
 
 // 一次安装。各步骤异步串联，任何一步失败都走 fail()。
@@ -73,6 +104,12 @@ public:
                              .filePath(QStringLiteral("%1-%2.tpk").arg(ref.appId).arg(ref.versionCode));
         m_stagingDir = QDir(cfg.stagingDir()).filePath(ref.appId);
         m_targetDir = QDir(cfg.appsDir()).filePath(ref.appId);
+    }
+
+    ~InstallJob() override
+    {
+        if (m_syncThread)
+            m_syncThread->wait();
     }
 
     QString appId() const { return m_ref.appId; }
@@ -141,10 +178,10 @@ private:
         if (!QDir().mkpath(m_stagingDir))
             return fail(QStringLiteral("无法创建 staging 目录"));
         runTar({ QStringLiteral("-xzf"), m_downloadPath, QStringLiteral("-C"), m_stagingDir },
-               [this](const QByteArray &) { verifyAndCommit(); });
+               [this](const QByteArray &) { verify(); });
     }
 
-    void verifyAndCommit()
+    void verify()
     {
         QFile mf(QDir(m_stagingDir).filePath(QStringLiteral("manifest.json")));
         if (!mf.open(QIODevice::ReadOnly))
@@ -166,12 +203,33 @@ private:
             return fail(QStringLiteral("可执行文件 %1 缺失或不可执行").arg(m->exec));
         if (!exec.canonicalFilePath().startsWith(QFileInfo(m_stagingDir).canonicalFilePath() + QLatin1Char('/')))
             return fail(QStringLiteral("可执行文件 %1 指向包外").arg(m->exec));
+        syncAndCommit(*m);
+    }
 
-        if (const QString e = commit(); !e.isEmpty())
-            return fail(e);
-        QFile::remove(m_downloadPath);
-        qCInfo(lcInstaller) << "installed" << m_ref.appId << m->version << "(" << m->versionCode << ")";
-        m_owner->jobDone(this, true, QString());
+    // 必须先让文件内容落盘，再改名。ext4 几秒内就会提交改名，内容却可能晚几十秒才写，
+    // 这期间断电，重启后应用目录还在，里面的文件却是空的。
+    // fsync 可能很慢，放到工作线程里，不卡住合成器。
+    void syncAndCommit(const AppManifest &manifest)
+    {
+        m_syncThread = QThread::create([this, dir = m_stagingDir] { m_syncError = syncTree(dir); });
+        m_syncThread->setParent(this);
+        connect(m_syncThread, &QThread::finished, this, [this, manifest] {
+            if (!m_syncError.isEmpty())
+                return fail(m_syncError);
+            if (const QString e = commit(); !e.isEmpty())
+                return fail(e);
+            QFile::remove(m_downloadPath);
+            qCInfo(lcInstaller) << "installed" << m_ref.appId << manifest.version << "(" << manifest.versionCode << ")";
+            m_owner->jobDone(this, true, QString());
+        });
+        m_syncThread->start();
+    }
+
+    // 改名也要落盘，否则刚报告成功就断电，应用会消失。内容已经完整，所以这里失败只记日志。
+    void syncAppsDir()
+    {
+        if (const QString e = syncPath(m_owner->m_config.appsDir()); !e.isEmpty())
+            qCWarning(lcInstaller).noquote() << "syncing apps directory:" << e;
     }
 
     // staging 与 apps 在同一文件系统，rename 是原子的。已有旧版本时先挪开，失败则挪回。
@@ -179,7 +237,10 @@ private:
     {
         QDir dir;
         if (!QFileInfo::exists(m_targetDir)) {
-            return dir.rename(m_stagingDir, m_targetDir) ? QString() : QStringLiteral("无法移动到安装目录");
+            if (!dir.rename(m_stagingDir, m_targetDir))
+                return QStringLiteral("无法移动到安装目录");
+            syncAppsDir();
+            return QString();
         }
         const QString old = m_stagingDir + QStringLiteral(".old");
         QDir(old).removeRecursively();
@@ -189,6 +250,7 @@ private:
             dir.rename(old, m_targetDir);
             return QStringLiteral("无法移动到安装目录");
         }
+        syncAppsDir();
         QDir(old).removeRecursively();
         return QString();
     }
@@ -243,6 +305,8 @@ private:
     QFile m_file;
     QNetworkReply *m_reply = nullptr;
     QString m_writeError;
+    QThread *m_syncThread = nullptr;
+    QString m_syncError;  // 工作线程写，线程结束后主线程才读
 };
 
 PackageInstaller::PackageInstaller(const PhoneConfig &config, AppRegistry *registry, QNetworkAccessManager *nam,

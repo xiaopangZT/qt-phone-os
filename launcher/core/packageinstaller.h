@@ -23,7 +23,8 @@ struct PackageRef
 // 包管理器的安装流程（DESIGN §3、ADR 0003）：
 //   下载到 cache/downloads → 校验 SHA256 → 读 tar 头检查路径和链接（见 tarindex.h）→
 //   tar -xzf 到 apps/.staging/<id> → 校验 manifest（id、arch、minSystemVersion、versionCode、exec）→
-//   rename 原子替换 apps/<id> → 刷新注册表。
+//   把文件内容写进存储（fsync）→ rename 原子替换 apps/<id> → 把改名写进存储 → 刷新注册表。
+// 报告成功之后断电，应用也完整。
 // 任何一步失败都会清理 staging 和下载文件，旧版本保持不动。不同应用可以同时安装。
 class PackageInstaller : public QObject
 {

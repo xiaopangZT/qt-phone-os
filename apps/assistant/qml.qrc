@@ -1,0 +1,31 @@
+<RCC>
+    <qresource prefix="/">
+        <file>main.qml</file>
+        <file>peripherals.default.json</file>
+        <file>qml/qmldir</file>
+        <file>qml/ActivationCard.qml</file>
+        <file>qml/Card.qml</file>
+        <file>qml/ChatBubble.qml</file>
+        <file>qml/ChatView.qml</file>
+        <file>qml/Icon.qml</file>
+        <file>qml/MicButton.qml</file>
+        <file>qml/SettingsPage.qml</file>
+        <file>qml/Theme.qml</file>
+        <file>qml/Waveform.qml</file>
+        <file>icons/audio-lines.svg</file>
+        <file>icons/chevron-left.svg</file>
+        <file>icons/circle-alert.svg</file>
+        <file>icons/mic.svg</file>
+        <file>icons/refresh-cw.svg</file>
+        <file>icons/rotate-cw.svg</file>
+        <file>icons/settings.svg</file>
+        <file>icons/wifi-off.svg</file>
+        <file>icons/wifi.svg</file>
+        <file>icons/x.svg</file>
+        <file>icons/zap.svg</file>
+        <file>images/shadow-card.png</file>
+        <file>images/shadow-circle.png</file>
+        <file>fonts/Inter-Regular.ttf</file>
+        <file>fonts/Inter-SemiBold.ttf</file>
+    </qresource>
+</RCC>

@@ -7,13 +7,30 @@
 #include "testutil.h"
 
 #include <QCryptographicHash>
+#include <QMutex>
 #include <QNetworkAccessManager>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <sys/syscall.h>
+#include <unistd.h>
+
 using namespace TestUtil;
+
+// 替换 libc 的 fsync：记下同步的路径，再执行真正的 fsync（安装器在工作线程里调用，所以要加锁）
+static QMutex syncedMutex;
+static QStringList syncedPaths;
+
+extern "C" int fsync(int fd)
+{
+    {
+        QMutexLocker lock(&syncedMutex);
+        syncedPaths << QFile::symLinkTarget(QStringLiteral("/proc/self/fd/%1").arg(fd));
+    }
+    return int(syscall(SYS_fsync, fd));
+}
 
 class TestPackageInstaller : public QObject
 {
@@ -94,6 +111,26 @@ private slots:
         QVERIFY(QFileInfo(dir + "/bin/app").isExecutable());
         QVERIFY(m_registry->find(AppId));
         verifyNoLeftovers();
+    }
+
+    // 断电后不能留下空文件：内容必须在改名之前落盘，改名本身在报告成功之前落盘
+    void syncsPackageToStorageBeforeReportingSuccess()
+    {
+        const PackageRef ref = serve(validPackage().dir("lib/").file("lib/libx.so.1", "so").symlink("lib/libx.so", "libx.so.1").gzipped());
+        for (int round = 0; round < 2; ++round) {  // 第一轮是新安装，第二轮替换已有版本
+            {
+                QMutexLocker lock(&syncedMutex);
+                syncedPaths.clear();
+            }
+            const auto result = installAndWait(ref);
+            QVERIFY2(result.first, qPrintable(result.second));
+
+            QMutexLocker lock(&syncedMutex);
+            const QString staged = QDir(m_config.stagingDir()).filePath(AppId);
+            for (const char *entry : { "/manifest.json", "/bin/app", "/bin", "/lib/libx.so.1", "/lib", "" })
+                QVERIFY2(syncedPaths.contains(staged + entry), qPrintable(staged + entry + " not synced"));
+            QCOMPARE(syncedPaths.last(), QDir(m_config.appsDir()).absolutePath());
+        }
     }
 
     void installsPackageBuiltBySystemTar()

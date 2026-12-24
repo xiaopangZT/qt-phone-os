@@ -1,0 +1,9 @@
+singleton Theme 1.0 Theme.qml
+MicButton 1.0 MicButton.qml
+Waveform 1.0 Waveform.qml
+ChatBubble 1.0 ChatBubble.qml
+ChatView 1.0 ChatView.qml
+ActivationCard 1.0 ActivationCard.qml
+SettingsPage 1.0 SettingsPage.qml
+Card 1.0 Card.qml
+Icon 1.0 Icon.qml

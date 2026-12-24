@@ -1,0 +1,9 @@
+{
+  "builtin": {
+    "rgb_led": true,
+    "volume": true,
+    "brightness": true
+  },
+  "devices": [
+  ]
+}
