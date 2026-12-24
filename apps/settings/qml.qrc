@@ -1,0 +1,39 @@
+<RCC>
+    <qresource prefix="/">
+        <file>main.qml</file>
+        <file>qml/qmldir</file>
+        <file>qml/Theme.qml</file>
+        <file>qml/AuthorPage.qml</file>
+        <file>qml/Avatar.qml</file>
+        <file>qml/Card.qml</file>
+        <file>qml/AlertDialog.qml</file>
+        <file>qml/HomePage.qml</file>
+        <file>qml/IconButton.qml</file>
+        <file>qml/NavPage.qml</file>
+        <file>qml/NetworkRow.qml</file>
+        <file>qml/PasswordDialog.qml</file>
+        <file>qml/SettingRow.qml</file>
+        <file>qml/SectionLabel.qml</file>
+        <file>qml/IosSlider.qml</file>
+        <file>qml/Spinner.qml</file>
+        <file>qml/IosSwitch.qml</file>
+        <file>qml/Toast.qml</file>
+        <file>qml/WifiInfoPage.qml</file>
+        <file>qml/WifiPage.qml</file>
+        <file>icons/chevron-back.svg</file>
+        <file>icons/chevron-forward.svg</file>
+        <file>icons/info.svg</file>
+        <file>icons/lock.svg</file>
+        <file>icons/refresh.svg</file>
+        <file>icons/signal-0.svg</file>
+        <file>icons/signal-1.svg</file>
+        <file>icons/signal-2.svg</file>
+        <file>icons/signal-3.svg</file>
+        <file>icons/sunny.svg</file>
+        <file>icons/tile-display.svg</file>
+        <file>icons/tile-sound.svg</file>
+        <file>icons/tile-wifi.svg</file>
+        <file>icons/volume-high.svg</file>
+        <file>icons/volume-low.svg</file>
+    </qresource>
+</RCC>

@@ -1,0 +1,68 @@
+#!/bin/sh
+#
+# Restore brightness, speaker path and volume saved by the Settings app
+# (apps/settings, com.xpang.settings).
+#
+
+CONF=/opt/phone/data/com.xpang.settings/boot-restore.conf
+MIN_PERCENT=5
+
+value() {
+	sed -n "s/^$1=//p" "$CONF" | head -n 1
+}
+
+# Prints a saved percentage (0-100); fails if missing or malformed.
+percent_value() {
+	v=$(value "$1")
+	case "$v" in
+		''|*[!0-9]*|????*) return 1 ;;
+	esac
+	[ "$v" -gt 100 ] && v=100
+	echo "$v"
+}
+
+restore_brightness() {
+	percent=$(percent_value brightness_percent) || return
+	[ "$percent" -lt "$MIN_PERCENT" ] && percent=$MIN_PERCENT
+	for dev in /sys/class/backlight/*; do
+		[ -f "$dev/max_brightness" ] || continue
+		# Never touch bl_power: the DSI panel cannot be turned on again.
+		echo $(($(cat "$dev/max_brightness") * percent / 100)) >"$dev/brightness"
+		break
+	done
+}
+
+restore_playback_path() {
+	path=$(value playback_path)
+	case "$path" in
+		SPK|HP|SPK_HP) amixer -q -c 0 sset 'Playback Path' "$path" ;;
+	esac
+}
+
+# PulseAudio starts later (S50) and cannot restore the volume itself: its state files are
+# named after the machine-id, which this board regenerates on every boot. Wait in background.
+restore_volume() {
+	percent=$(percent_value volume_percent) || return
+	(
+		n=0
+		while [ "$n" -lt 60 ]; do
+			pactl set-sink-volume @DEFAULT_SINK@ "$percent%" && exit 0
+			n=$((n + 1))
+			sleep 1
+		done
+	) </dev/null >/dev/null 2>&1 &
+}
+
+case "$1" in
+	start)
+		[ -f "$CONF" ] || exit 0
+		printf "Restoring phone settings: "
+		restore_brightness
+		restore_playback_path
+		restore_volume
+		echo "OK"
+		;;
+	stop) ;;
+	restart|reload) "$0" start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

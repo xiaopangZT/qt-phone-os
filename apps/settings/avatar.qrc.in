@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="avatar.png">@SETTINGS_AVATAR@</file>
+    </qresource>
+</RCC>

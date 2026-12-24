@@ -58,6 +58,13 @@
 - 顶层 CMake 会自动发现 `apps/*/CMakeLists.txt`，跳过 `_` 和 `.` 开头的目录，所以不需要手动改 CMake。
 - 改模板后要跑 `cd server && uv run pytest tests/test_new_app.py`：它会生成一个应用，单独编译，再用 phonepkg 校验。
 
+## 设置应用（`apps/settings`）
+
+- 直接访问 wpa_supplicant、PulseAudio 和背光，不走 IPC（ADR 0010）。宿主机要装 `libwpa-client-dev libpulse-dev libasound2-dev`。宿主机上 WiFi 和背光是假的（`FakeSupplicant`），声音是真的。
+- 直接打开某一页截图：启动 Launcher 时设环境变量 `PHONE_APPENV_PHONE_SETTINGS_PAGE=wifi|info|author|password`，配合 `--launch com.xpang.settings --screenshot`。
+- 真机检查工具 `settings_boardcheck`，用法见 `apps/settings/README.md`。改 WiFi 代码后，断网类测试要先在板子上用 `nohup` 放一个定时恢复（还原 `/etc/wpa_supplicant.conf` 并重启），因为板子只能通过 WiFi 登录。
+- `SELECT_NETWORK` 会禁用其他所有网络。`SAVE_CONFIG` 之前必须先重新启用它们，否则重启后可能连不上网。
+
 ## 服务器与打包（`server/`、`tools/phonepkg.py`）
 
 - Python 环境用 uv 管理，在 `server/` 下执行 `uv sync`；测试是 `cd server && uv run pytest`。

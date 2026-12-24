@@ -84,6 +84,7 @@ Launcher 期望设备上有这样的目录布局：
 2. 把 `<暂存目录>` 里的内容用任意方式拷到设备的 `/opt/phone`。
 3. 把 `deploy/S50phone` 安装成设备上的 `/etc/init.d/S50phone`（要有可执行权限）。它会在 Weston 在运行时先停掉它，设置 Qt 的 EGLFS/KMS 环境变量，在守护循环里运行 Launcher（崩溃后 1 秒自动重启），输出追加到 `/opt/phone/logs/launcher.log`。
 4. 用 `/etc/init.d/S50phone start` 启动。使用 BusyBox 或 SysV 风格的 init 时，之后开机会自动运行。
+5. 可选，配合设置应用：把 `deploy/S20phone-restore` 装到 `/etc/init.d/`（要有可执行权限），开机时恢复亮度、喇叭通路和音量。
 
 设备上需要 Qt 5.15 运行库（带 EGLFS/KMS 平台插件和上面列出的模块）；如果保留中文界面文字，还需要带中文字形的字体。`share/eglfs-kms.json` 把输出固定在某个连接器和 1080×1240，换显示屏时需要修改。参考板子特有的注意事项（比如显示模式的限制）见 [`docs/DESIGN.md`](docs/DESIGN.md) §7。
 
