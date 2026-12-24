@@ -10,3 +10,9 @@ __pycache__/
 /server/*.db
 *.tpk
 /compile_commands.json
+
+# 各应用的开发技术方案，只保存在本地
+/docs/app-specs/
+
+# 设置应用的真实头像：版权不属于本项目，只留在本机（见 docs/ASSETS.md）
+/apps/settings/assets/local/

@@ -84,6 +84,7 @@ The launcher expects this layout on the device:
 2. Copy the contents of `<stage-dir>` to `/opt/phone` on the device, by any file transfer method you like.
 3. Install `deploy/S50phone` as `/etc/init.d/S50phone` (executable). It stops Weston if it is running, sets the Qt EGLFS/KMS environment, runs the launcher under a supervisor that restarts it one second after a crash, and appends output to `/opt/phone/logs/launcher.log`.
 4. Start it with `/etc/init.d/S50phone start`. With a BusyBox or SysV-style init it also runs at boot from then on.
+5. Optional, for the Settings app: install `deploy/S20phone-restore` in `/etc/init.d/` (executable) to restore brightness, speaker path and volume at boot.
 
 The device needs a Qt 5.15 runtime with the EGLFS/KMS platform plugin and the modules listed above, and a font with CJK glyphs if you keep the Chinese UI strings. `share/eglfs-kms.json` pins the output to a specific connector and 1080×1240; edit it for your display. Notes specific to the reference board, such as the display-mode constraints, are in [`docs/DESIGN.md`](docs/DESIGN.md) §7 (in Chinese).
 

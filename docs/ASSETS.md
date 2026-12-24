@@ -11,10 +11,23 @@
 | 商店图标 | `launcher/app/qml/icons/store.svg` | 工单 04 手写的 SVG：蓝色渐变底，购物袋加对勾 |
 | Hello 示例图标 | `apps/hello/icon.png` | 工单 02 由程序生成：橙色渐变底，白色圆环 |
 | 应用模板图标 | `apps/_template/icon.png` | 由程序（PIL）生成：紫到蓝的渐变底，白色圆角方框加一个加号。生成的新应用默认用它，正式发布前应换掉 |
+| 设置应用图标 | `apps/settings/icon.png` | 由程序（PIL）生成：灰蓝渐变底，白色齿轮 |
+| WiFi 信号强度图标 | `apps/settings/icons/signal-*.svg` | 由程序生成的 SVG，0–3 格 |
+| 设置应用占位头像 | `apps/settings/assets/avatar-placeholder.png` | 由程序（PIL）生成。本机存在 `assets/local/avatar.png` 时改用那一张 |
 | 默认壁纸 | `launcher/app/qml/Wallpaper.qml` | 由 QML 代码生成：竖向渐变，叠加几个半透明圆，没有图片文件 |
 | 状态栏图标（WiFi、有线、电池、充电闪电、插头） | `launcher/app/qml/StatusBar.qml` | 用 Canvas 代码绘制，没有图片文件 |
 | 毛玻璃、圆角图标遮罩 | `launcher/app/qml/FrostedGlass.qml`、`RoundedMask.qml` | 自写的 GLSL 着色器 |
 | 应用无图标时的占位图标 | `launcher/app/qml/AppIcon.qml` | 灰色圆角方块加应用名首字 |
+
+## 第三方开源素材
+
+| 素材 | 位置 | 来源 | 许可证 |
+|---|---|---|---|
+| Ionicons 7.4.0：wifi、volume-low、volume-high、sunny、refresh、information-circle-outline、lock-closed、chevron-back、chevron-forward | `apps/settings/icons/`（除 `signal-*.svg` 以外的 SVG） | <https://ionic.io/ionicons>，取自 npm 包 `ionicons@7.4.0` 的 `dist/svg/`；只改了颜色和尺寸，部分改了文件名 | MIT，全文在 `apps/settings/icons/IONICONS-LICENSE` |
+
+## 不进仓库的素材
+
+`apps/settings/assets/local/avatar.png` 是作者的头像，版权不属于本项目，不适用仓库的许可证，已被 `.gitignore` 排除。在有这个文件的机器上构建和打包，安装包里会包含它；公开分发安装包前应先移走。
 
 ## 系统提供（不随本项目分发）
 

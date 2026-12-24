@@ -187,6 +187,7 @@ cmake --preset host && cmake --build --preset host
 ## 7. 部署
 
 - `deploy/S50phone`：禁用 Weston 的启动脚本，设置 `XDG_RUNTIME_DIR` 和 eglfs 相关环境变量，然后在守护循环里运行 Launcher，崩溃后 1 秒自动重启。
+- `deploy/S20phone-restore`：开机时恢复“设置”应用保存的亮度、喇叭通路和音量（读 `data/com.xpang.settings/boot-restore.conf`，没有就什么都不做）。音量要等 PulseAudio 启动后才能设，在后台重试。
 - `deploy/phone.conf`：默认配置。
 - `deploy/eglfs-kms.json`：关闭硬件光标，并把输出固定为 DSI1 1080×1240。
 - **Weston 不能开机自启**：`/etc/init.d/S49weston` 的权限设为 644。busybox 的 `chmod -x` 去不掉组和其他用户的执行位，所以要直接设成 644。
@@ -203,6 +204,7 @@ sdk/         libphone-sdk、PhoneApp.cmake、共享 QML、.rep
 server/      FastAPI 服务
 tools/       phonepkg.py
 apps/hello/  示例应用（验证整条流程）
+apps/settings/ 设置应用（WLAN、声音、亮度；直接访问硬件，见 ADR 0010）
 deploy/      init 脚本、默认配置
 docs/        本文档 + adr/
 ```
@@ -211,7 +213,7 @@ docs/        本文档 + adr/
 
 **包含**：桌面（多页图标网格 + Dock + 状态栏）、商店（浏览 / 安装 / 更新 / 卸载）、生命周期（启动 / 回桌面 / 后台保活 / 多任务 / 崩溃处理）、hello 示例、服务器、打包工具、部署脚本。
 
-**暂不包含**：锁屏、通知中心、设置、配网、签名校验、推送式热更新。
+**暂不包含**：锁屏、通知中心、设置、配网、签名校验、推送式热更新。（设置和配网已在第一阶段之后由 `apps/settings` 实现。）
 
 ## 10. 参考
 
