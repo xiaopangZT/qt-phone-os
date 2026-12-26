@@ -41,6 +41,7 @@ public:
 
     void setRoute(const QString &path, const Route &route) { m_routes.insert(path, route); }
     const QList<Request> &requests() const { return m_requests; }
+    int unfinishedRequests() const { return m_unfinished; }  // 收到了请求，连接还没断开
     QUrl url(const QString &path) const
     {
         return QUrl(QStringLiteral("http://127.0.0.1:%1%2").arg(m_server.serverPort()).arg(path));
@@ -58,6 +59,8 @@ private:
             const Request request = parse(buf.left(buf.indexOf("\r\n\r\n")));
             m_pending.remove(s);
             m_requests.append(request);
+            ++m_unfinished;
+            connect(s, &QObject::destroyed, this, [this] { --m_unfinished; });
             const Route r = m_routes.value(request.path, Route { 404, "not found", -1 });
             if (r.delayMs > 0)
                 QTimer::singleShot(r.delayMs, s, [s, r] { respond(s, r); });
@@ -97,6 +100,7 @@ private:
         }
     }
 
+    int m_unfinished = 0;
     QTcpServer m_server;
     QHash<QString, Route> m_routes;
     QList<Request> m_requests;

@@ -126,6 +126,15 @@ class TestWeather : public QObject
         return c;
     }
 
+    // 加上缓存（每次写入都要落盘，所以只在需要时用），并且让定时检查跑得快一些
+    WeatherConfig cachedConfig()
+    {
+        WeatherConfig c = config();
+        c.dataDir = m_tmp->filePath("data");
+        c.tickMs = 10;
+        return c;
+    }
+
     // 请求实时天气的那些请求。每次加载都会同时请求每日预报
     QList<TestHttpServer::Request> currentRequests() const
     {
@@ -151,6 +160,27 @@ class TestWeather : public QObject
 
     void serve(const QJsonObject &body) { m_server->setRoute(kCurrentPath, { 200, json(body) }); }
     void serveDaily(const QJsonObject &body) { m_server->setRoute(kDailyPath, { 200, json(body) }); }
+    // 先正常打开一次，留下缓存
+    void fillCache()
+    {
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+    }
+    // 时钟往前拨，等定时检查跑过几次。返回新增的加载次数
+    int loadsAfter(int secs)
+    {
+        const int before = currentRequests().size();
+        m_now = m_now.addSecs(secs);
+        QTest::qWait(30);
+        const int loads = currentRequests().size() - before;
+        // 等请求结束，下一次拨时钟才有效
+        if (!QTest::qWaitFor([this] { return m_server->unfinishedRequests() == 0; }))
+            qWarning("server is still busy");
+        QTest::qWait(10);
+        return loads;
+    }
+    // 模拟断网：响应传到一半断开
+    void takeServerDown() { m_server->setRoute(kCurrentPath, { 200, json(currentWeather()), 0 }); }
     void setNow(const char *iso) { m_now = QDateTime::fromString(iso, Qt::ISODate); }
 
 private slots:
@@ -331,12 +361,12 @@ private slots:
         QTest::qWait(60);
         QCOMPARE(changed.count(), 0);  // 没有变化时不打扰界面
 
+        takeServerDown();  // 不靠新数据，用已有的数据重新筛选
         setNow("2026-12-27T00:00:10+08:00");
         QVERIFY(changed.wait(1000));
         QCOMPARE(c.dateText(), QString("12月27日 周日"));
         QCOMPARE(column(c, "date"), (QStringList { "12/28", "12/29", "12/30", "12/31", "1/1" }));
         QCOMPARE(c.sunset(), QString("17:49"));
-        QCOMPARE(currentRequests().size(), 1);  // 用的是同一份数据
     }
 
     void usesTheCitysOwnTimeZone()
@@ -665,11 +695,20 @@ private slots:
 
     // ---- 应用环境 ----
 
-    void readsCredentialsFromSystemConfigDirectory()
+    void usesSystemConfigAndAppDataDirectories()
     {
         const WeatherConfig c = WeatherConfig::forApp("/opt/phone/apps/com.xpang.weather", "/opt/phone/data/com.xpang.weather", QString());
         QCOMPARE(c.credentialsDir, QString("/opt/phone/config/weather"));
+        QCOMPARE(c.dataDir, QString("/opt/phone/data/com.xpang.weather"));
         QVERIFY(c.apiUrl.isEmpty());
+    }
+
+    void fakeWeatherIsNotKeptWithRealWeather()
+    {
+        const QString data = m_tmp->filePath("data");
+        const auto dataDir = [&](const char *server, const char *scene) { return WeatherConfig::forApp("/a/apps/b", data, server, scene).dataDir; };
+        QVERIFY(dataDir("http://127.0.0.1:9123", "") != data);
+        QVERIFY(dataDir("", "rain") != data);
     }
 
     void fakeServerNeverGetsTheRealKey()
@@ -852,6 +891,360 @@ private slots:
             QTRY_COMPARE(currentRequests().size(), 1);
         }
         QTest::qWait(150);
+    }
+
+    // ---- 缓存 ----
+
+    void showsCacheAfterRestartWhileOffline()
+    {
+        fillCache();
+        takeServerDown();
+        WeatherController c(cachedConfig());
+        QVERIFY(c.hasWeather());  // 打开就有，不用等请求
+        QCOMPARE(c.status(), WeatherController::Loading);
+        QCOMPARE(c.temperature(), QString("13"));
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QCOMPARE(c.message(), QString("网络连接失败"));
+        QCOMPARE(c.temperature(), QString("13"));
+        QCOMPARE(c.high(), QString("14"));
+        QCOMPARE(column(c, "date").first(), QString("12/27"));
+        QCOMPARE(c.attributions(), QStringList { "https://developer.qweather.com/attribution.html" });
+    }
+
+    void showsUpdateTimeWhenDataIsOld()
+    {
+        WeatherController c(cachedConfig());
+        QCOMPARE(c.updatedText(), QString());  // 还没有数据
+        QTRY_COMPARE(c.status(), WeatherController::Ready);  // 15:20 更新
+        QCOMPARE(c.updatedText(), QString());
+        takeServerDown();
+        loadsAfter(60 * 60);
+        QCOMPARE(c.updatedText(), QString());
+
+        QSignalSpy changed(&c, &WeatherController::changed);
+        loadsAfter(1);
+        QVERIFY(changed.count() > 0);  // 界面会得到通知
+        QCOMPARE(c.updatedText(), QString("更新于 15:20"));
+        setNow("2026-12-27T00:10:00+08:00");
+        QCOMPARE(c.updatedText(), QString("更新于 12月26日 15:20"));
+
+        serve(currentWeather());
+        c.retry();
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(c.updatedText(), QString());
+    }
+
+    void updateTimeIsLocalToTheCity()
+    {
+        serve(replaced(currentWeather(), "validTime", "2026-12-26T08:15+01:00"));
+        serveDaily(readData("daily-polar-night.json"));
+        fillCache();  // 番禺 15:20，当地 08:20
+        takeServerDown();
+        setNow("2026-12-26T18:00:00+08:00");
+        WeatherController c(cachedConfig());
+        QCOMPARE(c.updatedText(), QString("更新于 08:20"));
+    }
+
+    void showsCacheWithoutCredentials()
+    {
+        fillCache();
+        QVERIFY(QFile::remove(m_tmp->filePath("qweather.txt")));
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::MissingCredentials);
+        QCOMPARE(c.message(), QString("缺少和风凭据"));
+        QCOMPARE(c.temperature(), QString("13"));
+        QCOMPARE(currentRequests().size(), 1);
+        writeCredentials();
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(currentRequests().size(), 2);
+    }
+
+    void showsCacheWhileWaitingForClock()
+    {
+        fillCache();
+        const QDateTime synced = m_now;
+        setNow("2017-08-04T23:00:00+08:00");
+        WeatherController c(cachedConfig());
+        QCOMPARE(c.status(), WeatherController::WaitingForClock);
+        QVERIFY(c.hasWeather());
+        // 不知道现在几点，所以按更新时的日期和昼夜显示，并说明更新时间
+        QCOMPARE(c.dateText(), QString());
+        QCOMPARE(c.updatedText(), QString("更新于 12月26日 15:20"));
+        QCOMPARE(c.high(), QString("14"));
+        QCOMPARE(c.background(), WeatherController::Cloudy);
+        QCOMPARE(column(c, "date").first(), QString("12/27"));
+        QTest::qWait(60);
+        QCOMPARE(currentRequests().size(), 1);
+
+        m_now = synced;
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(c.updatedText(), QString());
+        QCOMPARE(currentRequests().size(), 2);
+    }
+
+    void rebuildsBrokenDatabase_data()
+    {
+        QTest::addColumn<int>("intact");  // 前面多少字节完好；-1：打不开（同名的目录）
+        QTest::newRow("不是数据库") << 0;
+        QTest::newRow("中间损坏") << 4096;  // 能打开，但读不出数据
+        QTest::newRow("打不开") << -1;
+    }
+
+    void rebuildsBrokenDatabase()
+    {
+        QFETCH(int, intact);
+        fillCache();
+        const QDir data(m_tmp->filePath("data"));
+        const QString path = data.filePath("weather.db");
+        QByteArray broken;
+        if (intact < 0) {
+            QVERIFY(QFile::remove(path) && data.mkdir("weather.db"));
+        } else {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            broken = f.readAll();
+            QVERIFY(broken.size() > intact);
+            broken.replace(intact, broken.size() - intact, QByteArray(broken.size() - intact, 'x'));
+            f.seek(0);
+            f.write(broken);
+        }
+
+        {
+            WeatherController c(cachedConfig());
+            QVERIFY(!c.hasWeather());
+            QTRY_COMPARE(c.status(), WeatherController::Ready);
+        }
+        const QString backup = data.filePath("weather.db.bak");
+        QVERIFY(QFileInfo::exists(backup));
+        if (!broken.isEmpty()) {
+            QFile f(backup);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), broken);
+        }
+
+        // 重建后又能保存缓存
+        takeServerDown();
+        WeatherController c(cachedConfig());
+        QCOMPARE(c.temperature(), QString("13"));
+    }
+
+    void keepsOnlyTheLatestBackup()
+    {
+        for (char content : { 'x', 'y' }) {
+            fillCache();
+            QFile f(m_tmp->filePath("data/weather.db"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QByteArray(5000, content));
+        }
+        fillCache();
+        QFile backup(m_tmp->filePath("data/weather.db.bak"));
+        QVERIFY(backup.open(QIODevice::ReadOnly));
+        QCOMPARE(backup.read(1), QByteArray("y"));
+        QCOMPARE(QDir(m_tmp->filePath("data")).entryList(QDir::Files).size(), 2);
+    }
+
+    void worksWithoutUsableDataDirectory()
+    {
+        write("data", "这里应该是目录");
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(c.temperature(), QString("13"));
+    }
+
+    // ---- 自动刷新 ----
+
+    void refreshesEveryHalfHour()
+    {
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(loadsAfter(29 * 60 + 59), 0);
+
+        // 刷新期间一直显示旧数据
+        QStringList shown;
+        connect(&c, &WeatherController::changed, &c, [&] { shown << c.temperature(); });
+        m_server->setRoute(kCurrentPath, { 200, json(replaced(currentWeather(), "temperature.value", 20)), -1, 50 });
+        m_now = m_now.addSecs(1);
+        QTRY_COMPARE(currentRequests().size(), 2);
+        QCOMPARE(c.temperature(), QString("13"));
+        QVERIFY(c.hasWeather());
+        QTRY_COMPARE(c.temperature(), QString("20"));
+        QCOMPARE(c.status(), WeatherController::Ready);
+        shown.removeAll("13");
+        shown.removeAll("20");
+        QCOMPARE(shown, QStringList());
+
+        QCOMPARE(loadsAfter(29 * 60), 0);
+        QCOMPARE(loadsAfter(60), 1);
+    }
+
+    void refreshesAtLocalMidnight()
+    {
+        // 朗伊尔城的零点是番禺的 07:00
+        serve(replaced(currentWeather(), "validTime", "2026-12-26T23:15+01:00"));
+        serveDaily(readData("daily-polar-night.json"));
+        setNow("2026-12-27T06:50:00+08:00");
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(loadsAfter(9 * 60 + 59), 0);
+        QCOMPARE(loadsAfter(1), 1);
+        QCOMPARE(loadsAfter(29 * 60), 0);
+        QCOMPARE(loadsAfter(60), 1);
+    }
+
+    void refreshesAgainWhenMidnightPassesDuringARequest()
+    {
+        setNow("2026-12-26T23:59:59+08:00");
+        m_server->setRoute(kCurrentPath, { 200, json(currentWeather()), -1, 50 });
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(currentRequests().size(), 1);
+        setNow("2026-12-27T00:00:00+08:00");
+        QTRY_COMPARE(currentRequests().size(), 2);
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QTest::qWait(100);
+        QCOMPARE(currentRequests().size(), 2);
+    }
+
+    void cacheFromYesterdayIsFilteredByTodaysDate()
+    {
+        fillCache();
+        takeServerDown();
+        setNow("2026-12-27T08:00:00+08:00");
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QCOMPARE(c.dateText(), QString("12月27日 周日"));
+        QCOMPARE(c.high(), QString("15"));
+        QCOMPARE(column(c, "date"), (QStringList { "12/28", "12/29", "12/30", "12/31", "1/1" }));
+    }
+
+    // ---- 出错后自动重试 ----
+
+    void retriesNetworkFailuresWithIncreasingDelays_data()
+    {
+        QTest::addColumn<bool>("cached");
+        QTest::addColumn<int>("httpStatus");
+        QTest::newRow("断网，有缓存") << true << 0;
+        QTest::newRow("断网，没有缓存") << false << 0;
+        QTest::newRow("服务器出错") << true << 500;
+    }
+
+    void retriesNetworkFailuresWithIncreasingDelays()
+    {
+        QFETCH(bool, cached);
+        QFETCH(int, httpStatus);
+        if (cached)
+            fillCache();
+        if (httpStatus == 0)
+            takeServerDown();
+        else
+            m_server->setRoute(kCurrentPath, { httpStatus, "" });
+
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QCOMPARE(c.hasWeather(), cached);
+        QVERIFY(c.canRetry());
+        for (int minutes : { 1, 2, 5, 30, 30 }) {
+            QCOMPARE(loadsAfter(minutes * 60 - 1), 0);
+            QCOMPARE(loadsAfter(1), 1);
+            QTRY_COMPARE(c.status(), WeatherController::Failed);
+            QVERIFY(!c.needsManualRetry());
+        }
+
+        serve(replaced(currentWeather(), "temperature.value", 20));
+        QCOMPARE(loadsAfter(30 * 60), 1);
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(c.temperature(), QString("20"));
+        QVERIFY(c.message().isEmpty());
+
+        // 恢复后再断网，重新从 1 分钟开始
+        takeServerDown();
+        QCOMPARE(loadsAfter(30 * 60), 1);
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QCOMPARE(loadsAfter(60), 1);
+    }
+
+    void messageStaysDuringAutomaticRetry()
+    {
+        takeServerDown();
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QStringList messages;
+        connect(&c, &WeatherController::changed, &c, [&] { messages << c.message(); });
+        QCOMPARE(loadsAfter(60), 1);
+        messages.removeAll("网络连接失败");
+        QCOMPARE(messages, QStringList());
+    }
+
+    void manualRetryDuringAutomaticRetryDoesNotSendTwice()
+    {
+        takeServerDown();
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        m_server->setRoute(kCurrentPath, { 200, json(currentWeather()), -1, 100 });
+        m_now = m_now.addSecs(60);
+        QTRY_COMPARE(currentRequests().size(), 2);
+        QVERIFY(c.canRetry());
+        c.retry();
+        QCOMPARE(c.status(), WeatherController::Loading);
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(currentRequests().size(), 2);
+    }
+
+    void retriesWhenTheClockIsSetBack()
+    {
+        // 开机时系统时间错得靠后，请求失败；对时后不能等到那个错误的时间才重试
+        const QDateTime synced = m_now;
+        setNow("2028-01-01T00:00:00+08:00");
+        takeServerDown();
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        serve(currentWeather());
+        m_now = synced;
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+    }
+
+    void authenticationFailuresOnlyRetryManually_data()
+    {
+        QTest::addColumn<int>("httpStatus");
+        QTest::addColumn<QString>("message");
+        QTest::newRow("401") << 401 << "和风认证失败";
+        QTest::newRow("403") << 403 << "和风额度或权限异常";
+    }
+
+    void authenticationFailuresOnlyRetryManually()
+    {
+        QFETCH(int, httpStatus);
+        QFETCH(QString, message);
+        fillCache();
+        // 两个请求出错的原因不同时，以认证失败为准
+        takeServerDown();
+        m_server->setRoute(kDailyPath, { httpStatus, "" });
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QCOMPARE(c.message(), message);
+        QVERIFY(c.hasWeather());
+        QVERIFY(c.needsManualRetry());
+        for (int hours : { 1, 24, 24 })  // 过零点也不请求
+            QCOMPARE(loadsAfter(hours * 3600), 0);
+
+        serve(currentWeather());
+        serveDaily(dailyForecast());
+        c.retry();
+        QVERIFY(!c.needsManualRetry());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(loadsAfter(30 * 60), 1);  // 恢复自动刷新
+    }
+
+    void waitsHalfAnHourWhenRateLimited()
+    {
+        fillCache();
+        takeServerDown();
+        m_server->setRoute(kDailyPath, { 429, "" });
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QCOMPARE(c.message(), QString("请求过于频繁，请稍后再试"));
+        QVERIFY(!c.needsManualRetry());
+        QCOMPARE(loadsAfter(30 * 60 - 1), 0);
+        QCOMPARE(loadsAfter(1), 1);
     }
 
     // ---- 密钥不得泄露 ----

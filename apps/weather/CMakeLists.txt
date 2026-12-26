@@ -13,11 +13,12 @@ if(NOT TARGET phonesdk)
   add_subdirectory(${PHONE_SDK_DIR} phonesdk)
 endif()
 
-# 宿主机：apt install libssl-dev
-find_package(Qt5 5.15 REQUIRED COMPONENTS Network)
+# 宿主机：apt install libssl-dev libqt5sql5-sqlite
+find_package(Qt5 5.15 REQUIRED COMPONENTS Network Sql)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 add_library(weathercore STATIC
+  src/citystore.cpp src/citystore.h
   src/condition.cpp src/condition.h
   src/credentials.cpp src/credentials.h
   src/currentweather.cpp src/currentweather.h
@@ -28,7 +29,7 @@ add_library(weathercore STATIC
   src/weathercontroller.cpp src/weathercontroller.h)
 set_target_properties(weathercore PROPERTIES AUTOMOC ON)
 target_include_directories(weathercore PUBLIC src)
-target_link_libraries(weathercore PUBLIC Qt5::Core Qt5::Network PRIVATE OpenSSL::Crypto)
+target_link_libraries(weathercore PUBLIC Qt5::Core Qt5::Network Qt5::Sql PRIVATE OpenSSL::Crypto)
 
 add_executable(weather main.cpp qml.qrc)
 target_link_libraries(weather PRIVATE weathercore)

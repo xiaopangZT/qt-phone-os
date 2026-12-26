@@ -16,15 +16,16 @@ class QWeatherClient
 public:
     struct Result
     {
+        // 按严重程度排列：几个请求一起失败时，以最大的为准
         enum Error {
             None,
+            Service,       // 其他状态码（包括跳转），或返回的不是 JSON
+            Network,       // 断网、超时、TLS 失败
+            RateLimited,   // 429
+            Forbidden,     // 403
+            Unauthorized,  // 401
             MissingCredentials,
             InvalidCredentials,
-            Network,       // 断网、超时、TLS 失败
-            Unauthorized,  // 401
-            Forbidden,     // 403
-            RateLimited,   // 429
-            Service,       // 其他状态码（包括跳转），或返回的不是 JSON
         };
         Error error = None;
         QJsonObject body;

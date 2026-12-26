@@ -1,5 +1,6 @@
 #pragma once
 
+#include "citystore.h"
 #include "currentweather.h"
 #include "dailyforecast.h"
 #include "qweatherclient.h"
@@ -12,21 +13,24 @@
 #include <QVariantList>
 
 #include <functional>
+#include <tuple>
 
 // 控制器的外部条件。测试时换成临时目录、假服务器和可以拨动的时钟。
 struct WeatherConfig
 {
     QString credentialsDir;  // ed25519-private.pem 和 qweather.txt 所在目录
+    QString dataDir;         // 天气缓存所在目录；空：不保存
     QUrl apiUrl;             // 空：https://<凭据里的 host>
     std::function<QDateTime()> now = [] { return QDateTime::currentDateTime(); };
     QString mockScene;       // 不为空时用内置的模拟数据，不读凭据也不发请求，见 mockdata.h
     int requestTimeoutMs = 10 * 1000;
     int clockCheckMs = 5 * 1000;         // 等系统时间同步时，隔多久看一次
     int credentialsCheckMs = 30 * 1000;  // 凭据有问题时，隔多久看一次
-    int tickMs = 30 * 1000;              // 隔多久看一次昼夜和日期有没有变
+    int tickMs = 30 * 1000;              // 隔多久看一次有没有到刷新时间、昼夜和日期有没有变
 
     // 正式运行的配置：凭据在 <系统根目录>/config/weather，由 tools/weather-key.sh 放好。
     // fakeServer 不为空时改用这个地址，并且只读 <dataDir>/test-credentials：真实私钥不能用在假服务器上。
+    // 缓存在 dataDir 里，更新应用时保留（ADR 0005）；用假服务器时在 <dataDir>/test-data。
     static WeatherConfig forApp(const QString &appDir, const QString &dataDir, const QString &fakeServer,
                                 const QString &mockScene = QString());
 };
@@ -38,9 +42,11 @@ class WeatherController : public QObject
     Q_PROPERTY(Status status READ status NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(bool canRetry READ canRetry NOTIFY changed)
+    Q_PROPERTY(bool needsManualRetry READ needsManualRetry NOTIFY changed)
     Q_PROPERTY(bool hasWeather READ hasWeather NOTIFY changed)
     Q_PROPERTY(QString cityName READ cityName NOTIFY changed)
     Q_PROPERTY(QString dateText READ dateText NOTIFY changed)
+    Q_PROPERTY(QString updatedText READ updatedText NOTIFY changed)
     Q_PROPERTY(QString temperature READ temperature NOTIFY changed)
     Q_PROPERTY(QString condition READ condition NOTIFY changed)
     Q_PROPERTY(QString conditionIcon READ conditionIcon NOTIFY changed)
@@ -62,7 +68,7 @@ public:
         MissingCredentials,  // 定时检查，放好后自动恢复
         InvalidCredentials,  // 同上，改好后自动恢复
         WaitingForClock,     // 系统时间还没同步，定时检查，恢复后自动加载
-        Failed,              // 请求失败，等用户重试
+        Failed,              // 请求失败。除了认证失败，都会定时重试；用户也可以手动重试
     };
     Q_ENUM(Status)
 
@@ -74,10 +80,13 @@ public:
     Status status() const { return m_status; }
     QString message() const { return m_message; }  // 给用户看的说明，正常时为空
     bool canRetry() const { return m_status == Failed; }
+    bool needsManualRetry() const { return m_needsManualRetry; }  // 认证失败：不会自动重试，有缓存时也要提示
 
     bool hasWeather() const { return m_weather.isValid(); }
     QString cityName() const;
     QString dateText() const;  // 城市当地日期，如“12月25日 周五”；系统时间不对时为空
+    // 如“更新于 20:45”，不是今天更新的带上日期。数据没超过 1 小时、没有数据时为空；系统时间不对时总是显示
+    QString updatedText() const;
     QString temperature() const { return m_weather.temperature; }
     QString condition() const { return m_weather.condition.text; }
     QString conditionIcon() const;
@@ -104,18 +113,29 @@ private:
     void load();
     void fetch(const char *kind, QUrlQuery query, QWeatherClient::Result *result);
     void onFinished();
-    void show(const CurrentWeather &weather, const DailyForecast &daily);
+    bool show(const CityStore::Weather &weather);  // 数据不能用时返回 false，界面不变
     void fail(QWeatherClient::Result::Error error);
+    QDateTime displayTime() const;     // 当前时间；系统时间不对时用数据的获取时间
     DailyForecast::Day today() const;  // 预报里城市当地的今天；没有时无效
-    QDate localDate() const;           // 城市的当地日期，与设备的时区无关
+    // 城市的当地日期，与设备的时区无关
+    QDate localDate() const;
+    QDate localDateAt(const QDateTime &time) const;
     bool isNight() const;
-    void updateShownDay();
+    // 界面上随时间变化的内容：日期、昼夜、更新时间
+    using TimeState = std::tuple<QDate, bool, QString>;
+    TimeState timeState() const;
+    void notifyChanged();
     void onTick();
     void setStatus(Status status, const QString &message = QString());
 
     WeatherConfig m_config;
     QWeatherClient m_client;
+    CityStore m_store;
     QTimer m_recheck;
+    QDateTime m_lastLoad;  // 上一次开始请求的时间
+    QDateTime m_nextLoad;  // 下一次自动请求的时间；无效：没有安排
+    bool m_needsManualRetry = false;
+    int m_networkFailures = 0;  // 连续失败的次数，决定隔多久重试
     Status m_status = Loading;
     QString m_message;
     // 实时天气和每日预报同时请求，都成功才显示
@@ -124,7 +144,8 @@ private:
     QWeatherClient::Result m_dailyResult;
     CurrentWeather m_weather;
     DailyForecast m_daily;
+    QDateTime m_fetchedAt;  // 上面两份数据的获取时间
     QStringList m_attributions;
     QTimer m_tick;
-    QPair<QDate, bool> m_shownDay;  // 界面上的日期和昼夜
+    TimeState m_shownState;
 };
