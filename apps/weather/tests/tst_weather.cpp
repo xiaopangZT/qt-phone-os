@@ -1,9 +1,11 @@
 #include "testhttpserver.h"
 #include "weathercontroller.h"
 
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkProxy>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -204,6 +206,26 @@ private slots:
         QCOMPARE(c.property(property).toString(), expected);
     }
 
+    void everyWeatherIconIsUsedForItsCode()
+    {
+        // icons/weather/、qml.qrc 和代码里的列表要一致
+        QFile qrc(QStringLiteral(WEATHER_SOURCE_DIR "/qml.qrc"));
+        QVERIFY(qrc.open(QIODevice::ReadOnly));
+        const QByteArray resources = qrc.readAll();
+        const QFileInfoList icons = QDir(QStringLiteral(WEATHER_SOURCE_DIR "/icons/weather")).entryInfoList({ "*.svg" });
+        QVERIFY(icons.size() > 50);
+        QCOMPARE(resources.count("<file>icons/weather/"), icons.size());
+        for (const QFileInfo &icon : icons) {
+            QVERIFY2(resources.contains("<file>icons/weather/" + icon.fileName().toUtf8() + "</file>"), qPrintable(icon.fileName()));
+            QJsonObject body = currentWeather();
+            body["condition"] = QJsonObject { { "text", "x" }, { "code", icon.baseName() } };
+            serve(body);
+            WeatherController c(config());
+            QTRY_COMPARE(c.status(), WeatherController::Ready);
+            QCOMPARE(c.conditionIcon(), icon.baseName());
+        }
+    }
+
     // ---- 认证 ----
 
     void signsRequestsWithJwt()
@@ -258,6 +280,55 @@ private slots:
         QVERIFY(other.requests().isEmpty());
     }
 
+    void usesHttpsForTheHostInCredentials()
+    {
+        // 把假服务器当作代理：HTTPS 请求会先发 CONNECT，明文 HTTP 会直接发 GET
+        const QUrl proxy = m_server->url(QString());
+        QNetworkProxy::setApplicationProxy({ QNetworkProxy::HttpProxy, proxy.host(), quint16(proxy.port()) });
+        WeatherConfig real = config();
+        real.apiUrl = QUrl();
+        WeatherController c(real);
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QNetworkProxy::setApplicationProxy(QNetworkProxy::NoProxy);
+        QVERIFY(!m_server->requests().isEmpty());
+        for (const auto &request : m_server->requests()) {
+            QCOMPARE(request.method, QByteArray("CONNECT"));
+            QCOMPARE(request.headers.value("host").split(':').first(), QByteArray(kHost));
+            QVERIFY(!request.headers.contains("authorization"));
+        }
+    }
+
+    // ---- 应用环境 ----
+
+    void readsCredentialsFromSystemConfigDirectory()
+    {
+        const WeatherConfig c = WeatherConfig::forApp("/opt/phone/apps/com.xpang.weather", "/opt/phone/data/com.xpang.weather", QString());
+        QCOMPARE(c.credentialsDir, QString("/opt/phone/config/weather"));
+        QVERIFY(c.apiUrl.isEmpty());
+    }
+
+    void fakeServerNeverGetsTheRealKey()
+    {
+        QDir root(m_tmp->path());
+        QVERIFY(root.mkpath("config/weather") && root.mkpath("data/app/test-credentials"));
+        for (const char *name : { "ed25519-private.pem", "qweather.txt" })
+            QVERIFY(QFile::rename(root.filePath(name), root.filePath(QStringLiteral("config/weather/") + name)));
+        WeatherConfig fake = WeatherConfig::forApp(root.filePath("apps/app"), root.filePath("data/app"), m_server->url(QString()).toString());
+        fake.now = [this] { return m_now; };
+        fake.credentialsCheckMs = 20;
+        WeatherController c(fake);
+        QTRY_COMPARE(c.status(), WeatherController::MissingCredentials);
+        QVERIFY(m_server->requests().isEmpty());
+
+        // 放进测试凭据后才能用
+        m_key = std::make_unique<TestKey>();
+        writeCredentials();
+        for (const char *name : { "ed25519-private.pem", "qweather.txt" })
+            QVERIFY(QFile::rename(root.filePath(name), root.filePath(QStringLiteral("data/app/test-credentials/") + name)));
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(verifiedJwt(0).second["sub"].toString(), QString(kSub));
+    }
+
     // ---- 凭据 ----
 
     void recoversWhenCredentialsAppear()
@@ -294,9 +365,12 @@ private slots:
         QFETCH(QByteArray, content);
         write(file, content);
         WeatherController c(config());
-        QTRY_COMPARE(c.status(), WeatherController::MissingCredentials);
+        QTRY_COMPARE(c.status(), WeatherController::InvalidCredentials);
         QCOMPARE(c.message(), QString("和风凭据格式不对"));
         QVERIFY(m_server->requests().isEmpty());
+
+        writeCredentials();
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
     }
 
     void acceptsCommentsAndWindowsLineEndingsInCredentials()
@@ -316,12 +390,14 @@ private slots:
         WeatherController c(config());
         QTRY_COMPARE(c.status(), WeatherController::WaitingForClock);
         QCOMPARE(c.message(), QString("正在等待系统时间同步"));
+        QCOMPARE(c.dateText(), QString());  // 这时的日期是错的，不能显示
         QVERIFY(!c.canRetry());
         QTest::qWait(60);
         QVERIFY(m_server->requests().isEmpty());
 
         m_now = synced;
         QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(c.dateText(), QString("12月25日 周五"));
     }
 
     // ---- 请求失败 ----
@@ -381,6 +457,26 @@ private slots:
         WeatherController slow(impatient);
         QTRY_COMPARE_WITH_TIMEOUT(slow.status(), WeatherController::Failed, 1500);
         QCOMPARE(slow.message(), QString("网络连接失败"));
+    }
+
+    void timeoutCoversTheWholeRequest()
+    {
+        // 一直有数据但很慢的连接，也要在限定时间内结束
+        QTcpServer trickle;
+        QVERIFY(trickle.listen(QHostAddress::LocalHost));
+        connect(&trickle, &QTcpServer::newConnection, &trickle, [&trickle] {
+            QTcpSocket *s = trickle.nextPendingConnection();
+            s->write("HTTP/1.1 200 X\r\nContent-Length: 1000\r\n\r\n");
+            auto *timer = new QTimer(s);
+            connect(timer, &QTimer::timeout, s, [s] { s->write(" "); });
+            timer->start(20);
+        });
+        WeatherConfig slow = config();
+        slow.apiUrl = QUrl(QStringLiteral("http://127.0.0.1:%1").arg(trickle.serverPort()));
+        slow.requestTimeoutMs = 200;
+        WeatherController c(slow);
+        QTRY_COMPARE_WITH_TIMEOUT(c.status(), WeatherController::Failed, 1500);
+        QCOMPARE(c.message(), QString("网络连接失败"));
     }
 
     void canBeDestroyedWhileLoading()

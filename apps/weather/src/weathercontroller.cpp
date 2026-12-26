@@ -1,5 +1,7 @@
 #include "weathercontroller.h"
 
+#include <QDebug>
+#include <QDir>
 #include <QLocale>
 
 // 目前只有默认城市，切换城市见工单 05
@@ -9,6 +11,18 @@ static constexpr double kLongitude = 113.36;
 
 // 早于这个时间说明系统还没有对时：TLS 和 JWT 都会失败，所以不发请求
 static const QDateTime kEarliestValidTime(QDate(2026, 12, 1), QTime(0, 0), Qt::UTC);
+
+WeatherConfig WeatherConfig::forApp(const QString &appDir, const QString &dataDir, const QString &fakeServer)
+{
+    WeatherConfig config;
+    if (fakeServer.isEmpty()) {
+        config.credentialsDir = QDir::cleanPath(appDir + QStringLiteral("/../../config/weather"));
+    } else {
+        config.apiUrl = QUrl(fakeServer);
+        config.credentialsDir = QDir::cleanPath(dataDir + QStringLiteral("/test-credentials"));
+    }
+    return config;
+}
 
 WeatherController::WeatherController(WeatherConfig config, QObject *parent)
     : QObject(parent)
@@ -25,6 +39,8 @@ QString WeatherController::cityName() const { return kCityName; }
 QString WeatherController::dateText() const
 {
     const QDateTime now = m_config.now();
+    if (now < kEarliestValidTime)
+        return QString();
     const QDate date = hasWeather() ? now.toOffsetFromUtc(m_weather.utcOffsetSecs).date() : now.date();
     return QLocale(QLocale::Chinese, QLocale::China).toString(date, QStringLiteral("M月d日 ddd"));
 }
@@ -55,16 +71,20 @@ void WeatherController::onFinished(const QWeatherClient::Result &result)
     switch (result.error) {
     case Result::None: {
         const CurrentWeather weather = CurrentWeather::fromJson(result.body);
-        if (!weather.isValid())
+        if (!weather.isValid()) {
+            qWarning("weather: current weather response lacks temperature, condition or validTime");
             break;
+        }
         m_weather = weather;
         setStatus(Ready);
         return;
     }
     case Result::MissingCredentials:
+        setStatus(MissingCredentials, QStringLiteral("缺少和风凭据"));
+        m_recheck.start(m_config.credentialsCheckMs);
+        return;
     case Result::InvalidCredentials:
-        setStatus(MissingCredentials, result.error == Result::MissingCredentials ? QStringLiteral("缺少和风凭据")
-                                                                                : QStringLiteral("和风凭据格式不对"));
+        setStatus(InvalidCredentials, QStringLiteral("和风凭据格式不对"));
         m_recheck.start(m_config.credentialsCheckMs);
         return;
     case Result::Network:

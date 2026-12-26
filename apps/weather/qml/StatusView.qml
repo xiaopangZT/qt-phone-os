@@ -24,8 +24,14 @@ Item {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: text !== ""
-            text: weather.status === WeatherController.MissingCredentials ? "把和风密钥放到系统的配置目录后会自动恢复"
-                : weather.status === WeatherController.WaitingForClock ? "连上网络后会自动对时" : ""
+            text: {
+                switch (weather.status) {
+                case WeatherController.MissingCredentials: return "把和风密钥放到系统的配置目录后会自动恢复"
+                case WeatherController.InvalidCredentials: return "检查密钥文件，重新放置后会自动恢复"
+                case WeatherController.WaitingForClock: return "连上网络后会自动对时"
+                default: return ""
+                }
+            }
             font.pixelSize: 28
             color: Theme.secondary
         }

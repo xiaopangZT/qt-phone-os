@@ -19,7 +19,11 @@ struct WeatherConfig
     std::function<QDateTime()> now = [] { return QDateTime::currentDateTime(); };
     int requestTimeoutMs = 10 * 1000;
     int clockCheckMs = 5 * 1000;         // 等系统时间同步时，隔多久看一次
-    int credentialsCheckMs = 30 * 1000;  // 缺少凭据时，隔多久看一次
+    int credentialsCheckMs = 30 * 1000;  // 凭据有问题时，隔多久看一次
+
+    // 正式运行的配置：凭据在 <系统根目录>/config/weather，由 tools/weather-key.sh 放好。
+    // fakeServer 不为空时改用这个地址，并且只读 <dataDir>/test-credentials：真实私钥不能用在假服务器上。
+    static WeatherConfig forApp(const QString &appDir, const QString &dataDir, const QString &fakeServer);
 };
 
 // 界面用到的唯一 C++ 对象，也是唯一的测试接缝。构造后立即开始加载当前城市的天气。
@@ -45,6 +49,7 @@ public:
         Loading,
         Ready,
         MissingCredentials,  // 定时检查，放好后自动恢复
+        InvalidCredentials,  // 同上，改好后自动恢复
         WaitingForClock,     // 系统时间还没同步，定时检查，恢复后自动加载
         Failed,              // 请求失败，等用户重试
     };
@@ -58,7 +63,7 @@ public:
 
     bool hasWeather() const { return m_weather.isValid(); }
     QString cityName() const;
-    QString dateText() const;  // 城市当地日期，如“12月25日 周五”
+    QString dateText() const;  // 城市当地日期，如“12月25日 周五”；系统时间不对时为空
     QString temperature() const { return m_weather.temperature; }
     QString condition() const { return m_weather.condition; }
     QString conditionIcon() const { return m_weather.icon; }

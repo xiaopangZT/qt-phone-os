@@ -2,7 +2,6 @@
 
 #include <phone/application.h>
 
-#include <QDir>
 #include <QFont>
 #include <QFontDatabase>
 #include <QQmlContext>
@@ -16,17 +15,8 @@ int main(int argc, char *argv[])
     const bool hasSourceHan = QFontDatabase().families().contains(sourceHan);
     app.setFont(QFont(hasSourceHan ? sourceHan : QStringLiteral("Noto Sans CJK SC")));
 
-    WeatherConfig config;
-    const QString fakeServer = qEnvironmentVariable("PHONE_WEATHER_HOST");  // 调试用：假服务器的地址，如 http://127.0.0.1:9000
-    if (fakeServer.isEmpty()) {
-        // <系统根目录>/config/weather，由 tools/weather-key.sh 放好
-        config.credentialsDir = QDir(app.appDir()).absoluteFilePath(QStringLiteral("../../config/weather"));
-    } else {
-        // 真实私钥不能用在假服务器上，所以换一个目录，里面放测试用的凭据
-        config.apiUrl = QUrl(fakeServer);
-        config.credentialsDir = QDir(app.dataDir()).absoluteFilePath(QStringLiteral("test-credentials"));
-    }
-    WeatherController weather(config);
+    // 调试用：PHONE_WEATHER_HOST 是假服务器的地址，如 http://127.0.0.1:9123
+    WeatherController weather(WeatherConfig::forApp(app.appDir(), app.dataDir(), qEnvironmentVariable("PHONE_WEATHER_HOST")));
 
     qmlRegisterUncreatableType<WeatherController>("Weather", 1, 0, "WeatherController", QStringLiteral("由 C++ 创建"));
     app.engine().rootContext()->setContextProperty(QStringLiteral("weather"), &weather);

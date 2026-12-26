@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QTimer>
 
 QWeatherClient::QWeatherClient(const QString &credentialsDir, const QUrl &apiUrl, int timeoutMs)
     : m_credentialsDir(credentialsDir), m_apiUrl(apiUrl), m_timeoutMs(timeoutMs)
@@ -35,9 +36,10 @@ void QWeatherClient::get(const QString &path, const QUrlQuery &query, const QDat
     request.setRawHeader("Authorization", "Bearer " + token);
     // 不跟随跳转，JWT 不会被带到别的域名
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setTransferTimeout(m_timeoutMs);
 
     QNetworkReply *reply = m_nam.get(request);
+    // 限制整个请求的时间。setTransferTimeout() 收到数据就重新计时，很慢的连接会一直等下去
+    QTimer::singleShot(m_timeoutMs, reply, &QNetworkReply::abort);
     QObject::connect(reply, &QNetworkReply::finished, reply, [reply, done] {
         reply->deleteLater();
         done(toResult(reply));
