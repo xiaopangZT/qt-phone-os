@@ -1,11 +1,15 @@
-// SDK 的 AppWindow：没有弹出的软键盘一直在窗口下方。
-// 窗口创建时高度还是 0，以前键盘会从屏幕顶部滑下去，每个应用启动时都闪一下。
+// SDK 的应用窗口：
+// - 没有弹出的软键盘一直在窗口下方。窗口创建时高度还是 0，以前键盘会从屏幕顶部滑下去，每个应用启动时都闪一下。
+// - 退出时界面先于 C++ 后端销毁。以前反过来，每个用到后端的绑定都会报 TypeError。
 #include <phone/application.h>
 
 #include <QInputMethod>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
 
@@ -72,6 +76,25 @@ private slots:
         QTRY_COMPARE(m_keyboard->y(), m_window->height() - m_keyboard->height() - bottomInset);
         QGuiApplication::inputMethod()->hide();
         QTRY_COMPARE(m_keyboard->y(), qreal(m_window->height()));
+    }
+
+    // 放在最后：run() 返回时窗口已经销毁
+    void uiIsDestroyedBeforeBackend()
+    {
+        QTemporaryDir dir;
+        QFile qml(dir.filePath("main.qml"));
+        QVERIFY(qml.open(QIODevice::WriteOnly));
+        qml.write("import Phone.Sdk 1.0\nAppWindow { property int value: backend.interval }");
+        qml.close();
+
+        QSignalSpy warnings(&m_app.engine(), &QQmlEngine::warnings);
+        {
+            QTimer backend;  // 和各应用的 main() 一样：后端是局部变量，比引擎先销毁
+            m_app.engine().rootContext()->setContextProperty("backend", &backend);
+            QTimer::singleShot(100, &m_app, &QCoreApplication::quit);
+            QCOMPARE(m_app.run(QUrl::fromLocalFile(qml.fileName())), 0);
+        }
+        QCOMPARE(warnings.count(), 0);
     }
 };
 
