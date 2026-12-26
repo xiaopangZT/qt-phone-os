@@ -30,8 +30,11 @@ Window {
         id: inputPanel
         z: 100
         width: parent.width
-        // 停在系统手势条上方，否则手势条会挡住最下面一排键
-        y: root.keyboardVisible ? parent.height - height - root.bottomInset : parent.height
-        Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        // 0 收起，1 弹出。动画只作用在它上面，不作用在 y 上：窗口刚创建时高度是 0，
+        // 对 y 做动画的话，键盘会从屏幕顶部滑到底部，应用启动时闪一下。
+        property real shown: root.keyboardVisible ? 1 : 0
+        Behavior on shown { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        // 弹出后停在系统手势条上方，否则手势条会挡住最下面一排键
+        y: parent.height - shown * (height + root.bottomInset)
     }
 }
