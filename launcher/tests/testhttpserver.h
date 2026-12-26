@@ -7,6 +7,8 @@
 #include <QUrl>
 #include <QUrlQuery>
 
+#include <functional>
+
 // 测试用的最小 HTTP/1.1 服务器：按路径（忽略 query）返回预设内容，每个连接只处理一个请求。
 // 收到的请求按顺序记在 requests() 里。
 class TestHttpServer : public QObject
@@ -40,6 +42,8 @@ public:
     }
 
     void setRoute(const QString &path, const Route &route) { m_routes.insert(path, route); }
+    // 按请求的内容决定怎么响应
+    void setHandler(const QString &path, const std::function<Route(const Request &)> &handler) { m_handlers.insert(path, handler); }
     void setFallback(const Route &route) { m_fallback = route; }  // 没有预设的路径用它；默认 404
     const QList<Request> &requests() const { return m_requests; }
     int unfinishedRequests() const { return m_unfinished; }  // 收到了请求，连接还没断开
@@ -62,7 +66,8 @@ private:
             m_requests.append(request);
             ++m_unfinished;
             connect(s, &QObject::destroyed, this, [this] { --m_unfinished; });
-            const Route r = m_routes.value(request.path, m_fallback);
+            const Route r = m_handlers.contains(request.path) ? m_handlers.value(request.path)(request)
+                                                                 : m_routes.value(request.path, m_fallback);
             if (r.delayMs > 0)
                 QTimer::singleShot(r.delayMs, s, [s, r] { respond(s, r); });
             else
@@ -104,6 +109,7 @@ private:
     int m_unfinished = 0;
     QTcpServer m_server;
     QHash<QString, Route> m_routes;
+    QHash<QString, std::function<Route(const Request &)>> m_handlers;
     Route m_fallback { 404, "not found" };
     QList<Request> m_requests;
     QHash<QTcpSocket *, QByteArray> m_pending;

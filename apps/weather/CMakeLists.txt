@@ -20,6 +20,7 @@ find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 add_library(weathercore STATIC
   src/city.cpp src/city.h
   src/citylistmodel.cpp src/citylistmodel.h
+  src/citysearch.cpp src/citysearch.h
   src/citystore.cpp src/citystore.h
   src/citytemperatures.cpp src/citytemperatures.h
   src/condition.cpp src/condition.h
@@ -30,6 +31,7 @@ add_library(weathercore STATIC
   src/mockdata.cpp src/mockdata.h
   src/qweatherclient.cpp src/qweatherclient.h
   src/refreshpolicy.h
+  src/requestgate.cpp src/requestgate.h
   src/weathercontroller.cpp src/weathercontroller.h)
 set_target_properties(weathercore PROPERTIES AUTOMOC ON)
 target_include_directories(weathercore PUBLIC src)

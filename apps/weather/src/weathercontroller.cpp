@@ -12,9 +12,6 @@
 #include <algorithm>
 #include <cmath>
 
-// 早于这个时间说明系统还没有对时：TLS 和 JWT 都会失败，所以不发请求
-static const QDateTime kEarliestValidTime(QDate(2026, 12, 1), QTime(0, 0), Qt::UTC);
-
 static constexpr int kForecastDays = 5;
 
 template<typename DateOrDateTime>
@@ -24,6 +21,25 @@ static QString chineseDate(const DateOrDateTime &date, const QString &format)
 }
 
 static QString clockTime(const QDateTime &time) { return time.isValid() ? time.toString(QStringLiteral("HH:mm")) : kNoData; }
+
+// 给用户看的出错原因
+static QString errorMessage(QWeatherClient::Result::Error error)
+{
+    using Result = QWeatherClient::Result;
+    switch (error) {
+    case Result::ClockNotSet: return QStringLiteral("正在等待系统时间同步");
+    case Result::MissingCredentials: return QStringLiteral("缺少和风凭据");
+    case Result::InvalidCredentials: return QStringLiteral("和风凭据格式不对");
+    case Result::Unauthorized: return QStringLiteral("和风认证失败");
+    case Result::Forbidden: return QStringLiteral("和风额度或权限异常");
+    case Result::RateLimited: return QStringLiteral("请求过于频繁，请稍后再试");
+    case Result::Network: return QStringLiteral("网络连接失败");
+    case Result::Service:
+    case Result::BadRequest:
+    case Result::None: break;
+    }
+    return QStringLiteral("天气服务暂时不可用");
+}
 
 static QString degrees(double value) { return QString::number(std::lround(value)); }
 
@@ -52,6 +68,7 @@ WeatherController::WeatherController(WeatherConfig config, QObject *parent)
     , m_client(m_config.credentialsDir, m_config.apiUrl, m_config.requestTimeoutMs)
     , m_store(m_config.dataDir)
     , m_temperatures(m_client, m_store, m_config.now, [this] { updateCityList(); })
+    , m_search(m_client, m_config.now, m_config.searchDelayMs, [this] { updateVisibleCities(); })
     , m_cityList(new CityListModel(this))
     , m_city(m_store.currentCity())
 {
@@ -85,8 +102,6 @@ QString WeatherController::notice() const
         return QString();
     return m_message;
 }
-
-bool WeatherController::clockIsValid() const { return m_config.now() >= kEarliestValidTime; }
 
 int WeatherController::utcOffsetSecs() const { return hasWeather() ? m_weather.utcOffsetSecs : m_shownCity.utcOffsetSecs; }
 
@@ -238,18 +253,42 @@ void WeatherController::updateCityList()
 {
     QVector<CityListModel::Row> rows;
     QSet<QString> listed;
-    const auto append = [&](const QVector<City> &cities, bool history) {
+    const auto append = [&](const QVector<City> &cities, CityListModel::Section section) {
         for (const City &city : cities) {
-            if (listed.contains(city.id))
+            // 和风有时用两个 id 表示同一个地方，如伦敦
+            const QString label = city.name + QLatin1Char('\n') + city.region();
+            const bool filtered = section != CityListModel::SearchResult && !m_searchText.isEmpty() && !city.matches(m_searchText);
+            if (filtered || listed.contains(city.id) || listed.contains(label))
                 continue;
-            listed.insert(city.id);
-            rows.append({ city, history, city.id == m_city.id, m_temperatures.temperature(city), m_temperatures.icon(city) });
+            listed << city.id << label;
+            rows.append({ city, section, city.id == m_city.id, m_temperatures.temperature(city), m_temperatures.icon(city) });
         }
     };
-    append(m_store.history(), true);
-    append(m_config.popularCities, false);
+    append(m_store.history(), CityListModel::History);
+    append(m_config.popularCities, CityListModel::Popular);
+    append(m_search.results(), CityListModel::SearchResult);
     m_cityList->setRows(rows);
     emit listAttributionsChanged();
+    emit searchMessageChanged();
+}
+
+void WeatherController::setSearchText(const QString &text)
+{
+    m_searchText = text.trimmed();
+    if (m_config.mockScene.isEmpty())
+        m_search.setText(m_searchText);
+    updateVisibleCities();  // 同一个行号可能换成了别的城市
+}
+
+QString WeatherController::searchMessage() const
+{
+    if (m_search.isSearching())
+        return QStringLiteral("正在搜索…");
+    if (!m_search.isFinished())
+        return QString();
+    if (m_search.error() != QWeatherClient::Result::None)
+        return errorMessage(m_search.error());
+    return m_cityList->rowCount() == 0 ? QStringLiteral("没有找到相关城市") : QString();
 }
 
 void WeatherController::setVisibleRows(int first, int last)
@@ -279,6 +318,8 @@ void WeatherController::selectCity(const QString &cityId)
         return;
     const bool sameCity = cityId == m_city.id;
     m_city = row->city;
+    if (m_city.nameEn.isEmpty())
+        addEnglishName();
     m_store.addToHistory(m_city, m_config.now());
     m_store.setCurrentCity(m_city);
     updateCityList();
@@ -288,6 +329,21 @@ void WeatherController::selectCity(const QString &cityId)
     load();  // 上一个城市还没完成的请求作废
     if (switching())
         m_switchWait.start(m_config.switchWaitMs);
+}
+
+// 搜索结果里没有英文名。以后用拼音筛选历史城市时要用，查不到也不影响切换
+void WeatherController::addEnglishName()
+{
+    for (const City &city : m_store.history()) {
+        if (city.id == m_city.id)
+            m_city.nameEn = city.nameEn;
+    }
+    if (!m_city.nameEn.isEmpty())
+        return;
+    m_search.findEnglishName(m_city, [this, id = m_city.id](const QString &name) {
+        m_store.setEnglishName(id, name);
+        updateCityList();
+    });
 }
 
 void WeatherController::removeCity(const QString &cityId)
@@ -321,13 +377,6 @@ void WeatherController::load()
         setStatus(Ready);
         return;
     }
-    if (!clockIsValid()) {
-        if (switching())
-            showCache();
-        setStatus(WaitingForClock, QStringLiteral("正在等待系统时间同步"));
-        m_recheck.start(m_config.clockCheckMs);
-        return;
-    }
     if (m_status != Ready && m_status != Failed)  // 自动刷新和重试时，界面保持原样
         setStatus(Loading);  // 要在 fetch() 之前：凭据有问题时会立即回调
     m_pending = 2;
@@ -352,13 +401,13 @@ void WeatherController::onFinished()
     using Result = QWeatherClient::Result;
     const Result::Error error = std::max(m_currentResult.error, m_dailyResult.error);
     if (error != Result::None) {
-        fail({ error, {} });
+        fail(error);
         return;
     }
     const QDateTime now = m_config.now();
     const CityStore::Weather weather { m_currentResult.body, now, m_dailyResult.body, now };
     if (!show(weather)) {
-        fail({ Result::Service, {} });
+        fail(Result::Service);
         return;
     }
     m_store.saveWeather(m_city.id, weather);
@@ -367,6 +416,7 @@ void WeatherController::onFinished()
     setStatus(Ready);
     m_temperatures.update(m_city, weather);
     m_temperatures.resume();
+    m_search.resume();
 }
 
 bool WeatherController::show(const CityStore::Weather &source)
@@ -391,40 +441,40 @@ bool WeatherController::show(const CityStore::Weather &source)
     return true;
 }
 
-void WeatherController::fail(const QWeatherClient::Result &result)
+void WeatherController::fail(QWeatherClient::Result::Error error)
 {
     using Result = QWeatherClient::Result;
     // 和风会冻结反复报错的账号，所以认证失败后不自动重试
-    m_onlyManualRetry = result.isAuthError();
-    m_temperatures.onError(result);
+    m_onlyManualRetry = Result::isAuthError(error);
+    m_temperatures.onError(error);
+    m_search.onError(error);
     if (switching())
         showCache();
-    switch (result.error) {
+    Status status = Failed;
+    switch (error) {
+    case Result::ClockNotSet:
+        status = WaitingForClock;
+        m_recheck.start(m_config.clockCheckMs);
+        break;
     case Result::MissingCredentials:
-        setStatus(MissingCredentials, QStringLiteral("缺少和风凭据"));
-        m_recheck.start(m_config.credentialsCheckMs);
-        return;
     case Result::InvalidCredentials:
-        setStatus(InvalidCredentials, QStringLiteral("和风凭据格式不对"));
+        status = error == Result::MissingCredentials ? MissingCredentials : InvalidCredentials;
         m_recheck.start(m_config.credentialsCheckMs);
-        return;
+        break;
     case Result::Unauthorized:
-        setStatus(Failed, QStringLiteral("和风认证失败"));
-        return;
     case Result::Forbidden:
-        setStatus(Failed, QStringLiteral("和风额度或权限异常"));
-        return;
+        break;
     case Result::RateLimited:
         m_nextLoad = m_config.now().addSecs(kRefreshSecs);
-        setStatus(Failed, QStringLiteral("请求过于频繁，请稍后再试"));
-        return;
+        break;
     case Result::Network:
     case Result::Service:
+    case Result::BadRequest:
     case Result::None:
+        m_nextLoad = m_config.now().addSecs(retryDelaySecs(++m_failures));
         break;
     }
-    m_nextLoad = m_config.now().addSecs(retryDelaySecs(++m_failures));
-    setStatus(Failed, result.error == Result::Network ? QStringLiteral("网络连接失败") : QStringLiteral("天气服务暂时不可用"));
+    setStatus(status, errorMessage(error));
 }
 
 void WeatherController::setStatus(Status status, const QString &message)

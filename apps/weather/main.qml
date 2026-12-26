@@ -81,6 +81,8 @@ AppWindow {
         transformOrigin: Item.TopLeft
         scale: stage.factor
         bottomInset: window.bottomInset / stage.factor
+        // 键盘弹出时，内容区的底边在键盘上方
+        keyboardInset: window.keyboardVisible ? (window.height - parent.height) / stage.factor : 0
         shown: startPage === "city"
     }
 }

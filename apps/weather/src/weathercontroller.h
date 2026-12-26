@@ -1,6 +1,7 @@
 #pragma once
 
 #include "citylistmodel.h"
+#include "citysearch.h"
 #include "citystore.h"
 #include "citytemperatures.h"
 #include "currentweather.h"
@@ -29,6 +30,7 @@ struct WeatherConfig
     int requestTimeoutMs = 10 * 1000;
     int clockCheckMs = 5 * 1000;         // 等系统时间同步时，隔多久看一次
     int credentialsCheckMs = 30 * 1000;  // 凭据有问题时，隔多久看一次
+    int searchDelayMs = 400;             // 输入停顿多久后联网搜索
     int switchWaitMs = 1500;             // 切换城市时，等多久还没有新数据就先显示缓存
     int tickMs = 30 * 1000;              // 隔多久看一次有没有到刷新时间、昼夜和日期有没有变
 
@@ -49,6 +51,7 @@ class WeatherController : public QObject
     Q_PROPERTY(QString notice READ notice NOTIFY changed)
     Q_PROPERTY(bool hasWeather READ hasWeather NOTIFY changed)
     Q_PROPERTY(QAbstractItemModel *cities READ cities CONSTANT)
+    Q_PROPERTY(QString searchMessage READ searchMessage NOTIFY searchMessageChanged)
     Q_PROPERTY(QStringList listAttributions READ listAttributions NOTIFY listAttributionsChanged)
     Q_PROPERTY(bool switching READ switching NOTIFY changed)
     Q_PROPERTY(QString cityName READ cityName NOTIFY changed)
@@ -91,8 +94,9 @@ public:
     QString notice() const;
 
     bool hasWeather() const { return m_weather.isValid(); }
-    // 历史城市和热门城市，每行：cityId、name、region、section、current、removable、temperature、icon
+    // 历史城市和热门城市，搜索时是其中匹配的，再加上联网的结果。每行：cityId、name、region、section、current、removable、temperature、icon
     QAbstractItemModel *cities() const { return m_cityList; }
+    QString searchMessage() const;  // 搜索的状态：正在搜索、没有找到、出错的原因；不用说明时为空
     QStringList listAttributions() const { return m_temperatures.attributions(); }  // 列表温度的来源标注
     // 选了新城市，界面上还是原来城市的天气。这时淡出，变回 false 时淡入
     bool switching() const { return m_city.id != m_shownCity.id; }
@@ -123,12 +127,15 @@ public:
     // 从历史城市里删除。正在显示的城市删除后照常显示
     Q_INVOKABLE void removeCity(const QString &cityId);
 
+    // 立即筛选列表，输入停顿后再联网搜索。空：恢复成全部历史和热门城市
+    Q_INVOKABLE void setSearchText(const QString &text);
     // 界面上能看到列表的哪几行，只请求这些行的温度。面板关闭时传 -1、-1
     Q_INVOKABLE void setVisibleRows(int first, int last);
 
 signals:
     void changed();
     void listAttributionsChanged();
+    void searchMessageChanged();
 
 private:
     void load();
@@ -136,17 +143,18 @@ private:
     void fetch(const char *kind, const QUrlQuery &query, QWeatherClient::Result *result);
     void onFinished();
     void updateCityList();
+    void addEnglishName();
     void updateVisibleCities();
     void showCache();  // 显示当前城市的缓存；没有缓存时清空
     bool show(const CityStore::Weather &weather);  // 数据不能用时返回 false，界面不变
-    void fail(const QWeatherClient::Result &result);
+    void fail(QWeatherClient::Result::Error error);
     QDateTime displayTime() const;     // 当前时间；系统时间不对时用数据的获取时间
     DailyForecast::Day today() const;  // 预报里城市当地的今天；没有时无效
     // 城市的当地日期，与设备的时区无关
     QDate localDate() const;
     QDate localDateAt(const QDateTime &time) const;
     int utcOffsetSecs() const;
-    bool clockIsValid() const;
+    bool clockIsValid() const { return QWeatherClient::isClockSet(m_config.now()); }
     bool isNight() const;
     // 界面上随时间变化的内容：日期、昼夜、更新时间
     using TimeState = std::tuple<QDate, bool, QString>;
@@ -159,6 +167,8 @@ private:
     QWeatherClient m_client;
     CityStore m_store;
     CityTemperatures m_temperatures;
+    CitySearch m_search;
+    QString m_searchText;
     CityListModel *const m_cityList;
     QPair<int, int> m_visibleRows { -1, -1 };
     City m_city;       // 当前城市，即用户选中的

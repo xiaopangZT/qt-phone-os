@@ -17,6 +17,7 @@
         <file>icons/compass.svg</file>
         <file>icons/droplets.svg</file>
         <file>icons/map-pin.svg</file>
+        <file>icons/search.svg</file>
         <file>icons/sunrise.svg</file>
         <file>icons/sunset.svg</file>
         <file>icons/weather/100.svg</file>
@@ -82,5 +83,6 @@
         <file>icons/weather/901.svg</file>
         <file>icons/weather/999.svg</file>
         <file>icons/wind.svg</file>
+        <file>icons/x.svg</file>
     </qresource>
 </RCC>

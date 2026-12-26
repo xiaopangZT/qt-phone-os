@@ -1,11 +1,57 @@
 #include "city.h"
 
+#include <QHash>
+#include <QRegularExpression>
 #include <QStringList>
+
+#include <algorithm>
+
+// 只留字母和数字，去掉声调，不分大小写："Xi'an" → "xian"
+static QString plain(const QString &text)
+{
+    QString result;
+    for (const QChar c : text.normalized(QString::NormalizationForm_D)) {
+        if (c.isLetterOrNumber())
+            result += c;
+    }
+    return result.toCaseFolded();
+}
+
+static QString initials(const QString &cityId)
+{
+    static const QHash<QString, QString> popular {
+        { "101010100", "bj" }, { "101020100", "sh" }, { "101280101", "gz" }, { "101280601", "sz" }, { "101210101", "hz" },
+        { "101270101", "cd" }, { "101040100", "cq" }, { "101200101", "wh" }, { "101110101", "xa" }, { "101190101", "nj" },
+    };
+    return popular.value(cityId);
+}
+
+bool City::isDomestic() const { return country == QStringLiteral("中国"); }
+
+bool City::matches(const QString &text) const
+{
+    const QString wanted = plain(text);
+    if (wanted.isEmpty())
+        return false;
+    if (std::any_of(wanted.begin(), wanted.end(), [](QChar c) { return c.script() == QChar::Script_Han; }))
+        return plain(name).contains(wanted);
+    if (initials(id).startsWith(wanted))
+        return true;
+    // 整个名称的开头，或者其中一个词的开头，如 New York 的 york
+    for (const QString &candidate : { nameEn, name }) {
+        if (plain(candidate).startsWith(wanted))
+            return true;
+        const QStringList words = candidate.split(QRegularExpression(QStringLiteral("[\\s-]+")), Qt::SkipEmptyParts);
+        if (std::any_of(words.begin(), words.end(), [&](const QString &word) { return plain(word).startsWith(wanted); }))
+            return true;
+    }
+    return false;
+}
 
 QString City::region() const
 {
     QStringList parts;
-    for (const QString &part : { country == QStringLiteral("中国") ? QString() : country, adm1, adm2 }) {
+    for (const QString &part : { isDomestic() ? QString() : country, adm1, adm2 }) {
         if (!part.isEmpty() && part != name && !parts.contains(part))
             parts.append(part);
     }

@@ -11,8 +11,18 @@ QWeatherClient::QWeatherClient(const QString &credentialsDir, const QUrl &apiUrl
 {
 }
 
+bool QWeatherClient::isClockSet(const QDateTime &now)
+{
+    static const QDateTime earliest(QDate(2026, 12, 1), QTime(0, 0), Qt::UTC);
+    return now >= earliest;
+}
+
 void QWeatherClient::get(const QString &path, const QUrlQuery &query, const QDateTime &now, const Callback &done)
 {
+    if (!isClockSet(now)) {
+        done({ Result::ClockNotSet, {} });
+        return;
+    }
     Credentials credentials;
     const Credentials::State state = Credentials::load(m_credentialsDir, &credentials);
     if (state != Credentials::Ok) {
@@ -56,6 +66,16 @@ void QWeatherClient::getWeather(const char *kind, const City &city, QUrlQuery qu
     get(path, query, now, done);
 }
 
+void QWeatherClient::findCities(const QString &text, int count, const char *lang, const QDateTime &now, const Callback &done)
+{
+    QUrlQuery query;
+    // 先编码：QUrlQuery 不会编码“+”和“%”
+    query.addQueryItem(QStringLiteral("location"), QString::fromLatin1(QUrl::toPercentEncoding(text)));
+    query.addQueryItem(QStringLiteral("number"), QString::number(count));
+    query.addQueryItem(QStringLiteral("lang"), QLatin1String(lang));
+    get(QStringLiteral("/geo/v2/city/lookup"), query, now, done);
+}
+
 QWeatherClient::Result QWeatherClient::toResult(QNetworkReply *reply)
 {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -67,6 +87,7 @@ QWeatherClient::Result QWeatherClient::toResult(QNetworkReply *reply)
     switch (status) {
     case 0: return { Result::Network, {} };
     case 200: return { reply->error() == QNetworkReply::NoError ? Result::Service : Result::Network, {} };
+    case 400: return { Result::BadRequest, {} };
     case 401: return { Result::Unauthorized, {} };
     case 403: return { Result::Forbidden, {} };
     case 429: return { Result::RateLimited, {} };

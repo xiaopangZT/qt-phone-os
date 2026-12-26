@@ -70,8 +70,7 @@ bool CityTemperatures::needsFetch(const City &city) const
 void CityTemperatures::refresh()
 {
     for (const City &city : QVector<City>(m_visible)) {
-        const bool paused = m_pausedUntil.isValid() && m_now() < m_pausedUntil;
-        if (m_running >= kMaxRunning || m_stopped || paused)
+        if (m_running >= kMaxRunning || m_gate.blockedBy(m_now()))
             return;
         if (needsFetch(city))
             fetch(city);
@@ -94,7 +93,7 @@ void CityTemperatures::fetch(const City &city)
             m_store.saveWeather(city.id, weather);
             update(city, weather);
         } else {
-            onError(result);
+            onError(result.error);
         }
         refresh();
     });
@@ -111,16 +110,10 @@ void CityTemperatures::update(const City &city, const CityStore::Weather &weathe
     m_changed();
 }
 
-void CityTemperatures::onError(const QWeatherClient::Result &result)
-{
-    if (result.isAuthError())
-        m_stopped = true;
-    else if (result.error == QWeatherClient::Result::RateLimited)
-        m_pausedUntil = m_now().addSecs(kRefreshSecs);
-}
+void CityTemperatures::onError(QWeatherClient::Result::Error error) { m_gate.onError(error, m_now()); }
 
 void CityTemperatures::resume()
 {
-    m_stopped = false;
+    m_gate.resume();
     refresh();
 }

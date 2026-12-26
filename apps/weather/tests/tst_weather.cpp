@@ -20,6 +20,7 @@ static const char *const kCurrentPath = "/weather/v1/current/22.94/113.36";
 static const char *const kDailyPath = "/weather/v1/daily/22.94/113.36";
 static const City kBeijing { "101010100", "北京", "Beijing", "北京", "北京市", "中国", 39.90, 116.41 };
 static const City kShanghai { "101020100", "上海", "Shanghai", "上海", "上海市", "中国", 31.23, 121.47 };
+static const char *const kSearchPath = "/geo/v2/city/lookup";
 static const char *const kKid = "TESTKID001";
 static const char *const kSub = "TESTSUB002";
 static const char *const kIss = "TESTISS003";
@@ -216,6 +217,30 @@ class TestWeather : public QObject
         for (int i = 0; i < model->rowCount(); ++i)
             values << model->index(i, 0).data(model->roleNames().key(role)).toString();
         return values;
+    }
+
+    // 城市搜索：每个关键字的响应；没有列出的返回 400，和真实接口一样。查英文名时 location 是城市 id
+    void serveSearch(const QHash<QString, TestHttpServer::Route> &results)
+    {
+        m_server->setHandler(kSearchPath, [results](const TestHttpServer::Request &request) {
+            const QString text = request.query.queryItemValue("location", QUrl::FullyDecoded);
+            return results.value(text, { 400, "{\"error\":{}}" });
+        });
+    }
+    QStringList searches() const
+    {
+        QStringList texts;
+        for (const auto &request : requestsTo(kSearchPath)) {
+            if (request.query.queryItemValue("lang") == "zh")
+                texts << request.query.queryItemValue("location", QUrl::FullyDecoded);
+        }
+        return texts;
+    }
+    WeatherConfig searchConfig()
+    {
+        WeatherConfig c = cachedConfig();
+        c.searchDelayMs = 40;
+        return c;
     }
     void setNow(const char *iso) { m_now = QDateTime::fromString(iso, Qt::ISODate); }
 
@@ -1817,6 +1842,283 @@ private slots:
         c.selectCity(kBeijing.id);
         QTRY_COMPARE(c.cityName(), QString("北京"));
         QCOMPARE(rows(c, "icon").first(), QString("151"));
+    }
+
+    // ---- 筛选城市 ----
+
+    void filtersCitiesWhileTyping_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QStringList>("names");
+        QTest::newRow("中文") << "广" << QStringList { "广州" };
+        QTest::newRow("中文在中间") << "京" << QStringList { "北京", "南京" };
+        QTest::newRow("全拼开头") << "sh" << QStringList { "上海", "深圳" };
+        QTest::newRow("不区分大小写") << "GuangZ" << QStringList { "广州" };
+        QTest::newRow("首字母") << "gz" << QStringList { "广州" };
+        QTest::newRow("首字母大写") << "CQ" << QStringList { "重庆" };
+        QTest::newRow("忽略撇号") << "xian" << QStringList { "西安" };
+        QTest::newRow("带撇号") << "Xi'an" << QStringList { "西安" };
+        QTest::newRow("拼音之间有空格") << " bei jing " << QStringList { "北京" };
+        QTest::newRow("只匹配开头") << "jing" << QStringList();
+        QTest::newRow("只有标点") << "'" << QStringList();
+    }
+
+    void filtersCitiesWhileTyping()
+    {
+        QFETCH(QString, text);
+        QFETCH(QStringList, names);
+        WeatherController c(cachedConfig());
+        c.setSearchText(text);
+        QCOMPARE(rows(c, "name"), names);  // 立即筛选，不等网络
+        c.setSearchText("");
+        QCOMPARE(rows(c, "name").size(), 10);
+    }
+
+    void filtersHistoryTheSameWay()
+    {
+        WeatherController c(cachedConfig());
+        c.selectCity(kShanghai.id);
+        c.setSearchText("sh");
+        QCOMPARE(rows(c, "name"), (QStringList { "上海", "深圳" }));
+        QCOMPARE(rows(c, "section"), (QStringList { "历史城市", "热门城市" }));
+        c.setSearchText("SH");
+        c.removeCity(kShanghai.id);  // 筛选时也能删除
+        QCOMPARE(rows(c, "section"), (QStringList { "热门城市", "热门城市" }));
+    }
+
+    // ---- 联网搜索 ----
+
+    void searchesOnlineAfterAPause()
+    {
+        serveSearch({ { "bei", { 200, json(readData("cities-bei.json")) } } });
+        WeatherController c(searchConfig());
+        for (const char *text : { "b", "be", "bei" })
+            c.setSearchText(text);
+        QCOMPARE(rows(c, "name"), QStringList { "北京" });
+        QCOMPARE(c.searchMessage(), QString("正在搜索…"));
+        QTRY_VERIFY(rows(c, "name").size() > 1);
+        QCOMPARE(searches(), QStringList { "bei" });
+        const auto request = requestsTo(kSearchPath).first();
+        QCOMPARE(request.query.queryItemValue("number"), QString("20"));
+        QVERIFY(request.headers.value("authorization").startsWith("Bearer "));
+
+        // 北京已经在热门城市里，不重复；国内城市排在国外的前面，其他顺序不变
+        QCOMPARE(rows(c, "name").mid(0, 6), (QStringList { "北京", "北安", "北屯", "北海", "Reith bei Seefeld", "Weinzierl bei Krems" }));
+        QCOMPARE(rows(c, "name").size(), 20);
+        QCOMPARE(rows(c, "name").count("北京"), 1);
+        QCOMPARE(rows(c, "section").mid(0, 2), (QStringList { "热门城市", "搜索结果" }));
+        QCOMPARE(rows(c, "region").mid(1, 2), (QStringList { "黑龙江省 黑河", "新疆维吾尔自治区" }));
+        QCOMPARE(rows(c, "region").at(4), QString("奥地利 蒂罗尔州"));
+        QCOMPARE(rows(c, "removable").at(1), QString("false"));
+        QCOMPARE(c.searchMessage(), QString());
+
+        c.setSearchText("");
+        QCOMPARE(rows(c, "name").size(), 10);
+        QCOMPARE(rows(c, "section").count("热门城市"), 10);
+    }
+
+    void shortTextIsNotSearchedOnline_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<bool>("searched");
+        QTest::newRow("一个字母") << "b" << false;
+        QTest::newRow("一个字母和空格") << " b " << false;
+        QTest::newRow("一个字母和标点") << "b'" << false;
+        QTest::newRow("数字") << "123" << false;
+        QTest::newRow("空格") << "   " << false;
+        QTest::newRow("两个字母") << "be" << true;
+        QTest::newRow("一个汉字") << "北" << true;
+    }
+
+    void shortTextIsNotSearchedOnline()
+    {
+        QFETCH(QString, text);
+        QFETCH(bool, searched);
+        WeatherController c(searchConfig());
+        c.setSearchText(text);
+        QTest::qWait(100);
+        QCOMPARE(searches().size(), searched ? 1 : 0);
+    }
+
+    void resultsOfOldTextAreDropped()
+    {
+        serveSearch({ { "bei", { 200, json(readData("cities-bei.json")), -1, 100 } },
+                      { "london", { 200, json(readData("cities-london.json")) } } });
+        WeatherController c(searchConfig());
+        c.setSearchText("bei");
+        QTRY_COMPARE(searches().size(), 1);
+        c.setSearchText("london");
+        QTRY_COMPARE(rows(c, "name").size(), 3);
+        QTest::qWait(150);
+        QVERIFY(!rows(c, "name").contains("北安"));
+
+        // 已经显示的结果，输入一变也马上消失
+        c.setSearchText("londo");
+        QCOMPARE(rows(c, "name"), QStringList());
+        c.setSearchText("");
+        QTest::qWait(100);
+        QCOMPARE(rows(c, "name").size(), 10);
+    }
+
+    void samePlaceIsListedOnce()
+    {
+        serveSearch({ { "london", { 200, json(readData("cities-london.json")) } } });
+        WeatherController c(searchConfig());
+        c.setSearchText("london");
+        QTRY_COMPARE(rows(c, "name"), (QStringList { "伦敦", "London", "London" }));
+        QCOMPARE(rows(c, "region"), (QStringList { "英国 英格兰", "美国 阿肯色州 Pope County", "美国 Kentucky 劳雷尔县" }));
+    }
+
+    void explainsWhenNothingIsFound()
+    {
+        serveSearch({ { "empty", { 200, "{\"code\":\"200\",\"location\":[]}" } } });
+        WeatherController c(searchConfig());
+        for (const char *text : { "zzzz", "empty" }) {
+            c.setSearchText(text);
+            QTRY_COMPARE(c.searchMessage(), QString("没有找到相关城市"));
+        }
+        // 已经筛选到城市时，不说没有找到
+        c.setSearchText("gz");
+        QTRY_COMPARE(searches().size(), 3);
+        QTRY_COMPARE(c.searchMessage(), QString());
+        QCOMPARE(rows(c, "name"), QStringList { "广州" });
+    }
+
+    void localFilterWorksWhenSearchFails_data()
+    {
+        QTest::addColumn<int>("httpStatus");
+        QTest::addColumn<QString>("message");
+        QTest::newRow("断网") << 0 << "网络连接失败";
+        QTest::newRow("服务器出错") << 500 << "天气服务暂时不可用";
+        QTest::newRow("401") << 401 << "和风认证失败";
+        QTest::newRow("429") << 429 << "请求过于频繁，请稍后再试";
+    }
+
+    void localFilterWorksWhenSearchFails()
+    {
+        QFETCH(int, httpStatus);
+        QFETCH(QString, message);
+        const TestHttpServer::Route failure = httpStatus ? TestHttpServer::Route { httpStatus, "" }
+                                                         : TestHttpServer::Route { 200, "{\"location\":[]}", 0 };
+        serveSearch({ { "guang", failure }, { "guangz", failure } });
+        WeatherController c(searchConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        c.setSearchText("guang");
+        QTRY_COMPARE(c.searchMessage(), message);
+        QCOMPARE(rows(c, "name"), QStringList { "广州" });
+        QCOMPARE(c.status(), WeatherController::Ready);  // 不影响主界面
+
+        // 认证失败和请求过多时，继续输入也不再请求
+        c.setSearchText("guangz");
+        QTRY_COMPARE(c.searchMessage(), message);
+        QCOMPARE(searches().size(), httpStatus == 401 || httpStatus == 429 ? 1 : 2);
+    }
+
+    void searchExplainsMissingCredentialsAndClock()
+    {
+        WeatherController c(searchConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        const QDateTime synced = m_now;
+        setNow("2017-08-04T23:00:00+08:00");
+        c.setSearchText("bei");
+        QTRY_COMPARE(c.searchMessage(), QString("正在等待系统时间同步"));
+        m_now = synced;
+        QVERIFY(QFile::remove(m_tmp->filePath("qweather.txt")));
+        c.setSearchText("beij");
+        QTRY_COMPARE(c.searchMessage(), QString("缺少和风凭据"));
+        QCOMPARE(searches(), QStringList());
+    }
+
+    void selectedResultBecomesHistoryAndCanBeFoundByPinyin()
+    {
+        const City beian { "101050606", "北安", "", "黑河", "黑龙江省", "中国", 48.25, 126.51 };
+        serveCity(beian, -21);
+        serveSearch({ { "北安", { 200, json(readData("cities-bei.json")) } },
+                      { beian.id, { 200, "{\"location\":[{\"id\":\"101050606\",\"name\":\"Bei'an\",\"country\":\"China\","
+                                         "\"lat\":\"48.24544\",\"lon\":\"126.50874\"}]}" } } });
+        {
+            WeatherController c(searchConfig());
+            c.setSearchText("北安");
+            QTRY_VERIFY(rows(c, "name").contains("北安"));
+            c.selectCity(beian.id);
+            QTRY_COMPARE(c.cityName(), QString("北安"));
+            QCOMPARE(c.temperature(), QString("-21"));
+            QCOMPARE(requestsTo(kSearchPath).last().query.queryItemValue("lang"), QString("en"));
+            c.setSearchText("");
+            QCOMPARE(rows(c, "name").first(), QString("北安"));
+            QCOMPARE(rows(c, "section").first(), QString("历史城市"));
+            c.setSearchText("beian");
+            QTRY_COMPARE(rows(c, "name"), QStringList { "北安" });
+        }
+        // 重启后、再从搜索结果里选一次后，还能用拼音找到，也不用再查英文名
+        const int before = requestsTo(kSearchPath).size();
+        WeatherController c(searchConfig());
+        QCOMPARE(c.cityName(), QString("北安"));
+        c.selectCity(kBeijing.id);
+        c.setSearchText("北安");
+        c.selectCity(beian.id);
+        c.setSearchText("beian");
+        QCOMPARE(rows(c, "name"), QStringList { "北安" });
+        QTest::qWait(100);
+        QCOMPARE(requestsTo(kSearchPath).size(), before + 1);  // 只有 beian 这次搜索
+    }
+
+    void missingEnglishNameDoesNotAffectSwitching()
+    {
+        const City beian { "101050606", "北安", "", "黑河", "黑龙江省", "中国", 48.25, 126.51 };
+        serveCity(beian, -21);
+        serveSearch({ { "北安", { 200, json(readData("cities-bei.json")) } } });  // 查英文名返回 400
+        WeatherController c(searchConfig());
+        c.setSearchText("北安");
+        QTRY_VERIFY(rows(c, "name").contains("北安"));
+        c.selectCity(beian.id);
+        QTRY_COMPARE(c.temperature(), QString("-21"));
+        QCOMPARE(c.status(), WeatherController::Ready);
+        c.setSearchText("北安");
+        QCOMPARE(rows(c, "section").first(), QString("历史城市"));
+    }
+
+    void foreignCityUsesItsOwnDateBeforeWeatherArrives()
+    {
+        serveSearch({ { "london", { 200, json(readData("cities-london.json")) } } });
+        setNow("2026-12-27T07:00:00+08:00");  // 伦敦还是 26 日
+        WeatherController c(searchConfig());
+        QTRY_COMPARE(c.dateText(), QString("12月27日 周日"));
+        c.setSearchText("london");
+        QTRY_VERIFY(rows(c, "name").contains("伦敦"));
+        c.selectCity("BA333");  // 天气返回 404
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QCOMPARE(c.cityName(), QString("伦敦"));
+        QCOMPARE(c.dateText(), QString("12月26日 周六"));
+    }
+
+    void searchResultsShowTemperatures()
+    {
+        serveSearch({ { "bei", { 200, json(readData("cities-bei.json")) } } });
+        WeatherController c(searchConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        m_server->setFallback({ 200, json(currentWeather()) });
+        c.setSearchText("bei");
+        c.setVisibleRows(0, 2);
+        QTRY_COMPARE(rows(c, "temperature").mid(0, 4), (QStringList { "13", "13", "13", "--" }));
+    }
+
+    void searchTextIsEncoded_data()
+    {
+        QTest::addColumn<QString>("text");
+        for (const char *text : { "番禺", "new york", "a&b=c", "a+b", "100%ab", "a#b?c/d", "%41bc" })
+            QTest::newRow(text) << QString(text);
+    }
+
+    void searchTextIsEncoded()
+    {
+        QFETCH(QString, text);
+        WeatherController c(searchConfig());
+        c.setSearchText("  " + text + " ");
+        QTRY_COMPARE(searches(), QStringList { text });
+        const auto request = requestsTo(kSearchPath).first();
+        QCOMPARE(request.query.queryItems().size(), 3);
+        QVERIFY(!request.query.query(QUrl::FullyEncoded).contains('+'));  // 服务器会把“+”当成空格
     }
 
     // ---- 密钥不得泄露 ----

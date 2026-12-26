@@ -1,17 +1,24 @@
 import QtQuick 2.15
 
-// 从底部滑出的城市面板，占屏幕 70%。点遮罩或下拉面板顶部关闭
+// 从底部滑出的城市面板，占屏幕 70%；键盘弹出时停在键盘上方，放不下就缩小。点遮罩或下拉面板顶部关闭
 Item {
     id: root
     property bool shown: false
     property real bottomInset: 0
-    readonly property real panelHeight: Math.round(height * 0.7)
+    property real keyboardInset: 0  // 键盘占用的底部高度，没有弹出时是 0
+    readonly property real panelHeight: Math.min(Math.round(height * 0.7), height - keyboardInset - 40)
+    // 底部留空：避开手势条；键盘弹出时避开中文候选栏，它在键盘上沿外面，高 36 px
+    readonly property real footerInset: keyboardInset > 0 ? 40 : bottomInset
     readonly property int sectionHeight: 64
 
     onShownChanged: {
         list.openCityId = ""
-        if (shown)
+        if (shown) {
             list.positionViewAtBeginning()
+        } else {
+            search.focus = false
+            Qt.inputMethod.hide()
+        }
         reportRows.restart()
     }
 
@@ -32,8 +39,9 @@ Item {
         property real dragOffset: 0
         width: parent.width
         height: root.panelHeight + radius  // 底部的圆角藏在屏幕外
-        y: (root.shown ? root.height - root.panelHeight : root.height) + dragOffset
+        y: (root.shown ? root.height - root.keyboardInset - root.panelHeight : root.height) + dragOffset
         visible: y < root.height
+        onVisibleChanged: if (!visible) search.text = ""  // 完全关闭后再清空，免得列表在滑下去时变化
         radius: Theme.radius
         color: Theme.panel
         Behavior on y {
@@ -83,11 +91,74 @@ Item {
             }
         }
 
+        Rectangle {
+            id: searchBox
+            anchors { left: parent.left; right: parent.right; margins: Theme.margin; top: header.bottom }
+            height: 80
+            radius: 24
+            color: Theme.card
+
+            Image {
+                id: searchIcon
+                x: 24
+                anchors.verticalCenter: parent.verticalCenter
+                width: 36
+                height: 36
+                sourceSize: Qt.size(width, height)
+                source: "qrc:/icons/search.svg"
+                opacity: 0.7
+            }
+            TextInput {
+                id: search
+                // 拼音输入法还没上屏的字母也算，一边打拼音一边筛选。输入法会用撇号分隔音节，去掉
+                readonly property string typed: text.slice(0, cursorPosition) + preeditText.replace(/'/g, "") + text.slice(cursorPosition)
+                onTypedChanged: {
+                    list.openCityId = ""
+                    weather.setSearchText(typed)
+                    list.positionViewAtBeginning()
+                }
+                anchors { left: searchIcon.right; leftMargin: 16; right: clearButton.left; top: parent.top; bottom: parent.bottom }
+                verticalAlignment: TextInput.AlignVCenter
+                clip: true
+                maximumLength: 40
+                inputMethodHints: Qt.ImhNoAutoUppercase
+                font.pixelSize: 34
+                color: Theme.text
+                selectionColor: Theme.cardBorder
+                onAccepted: Qt.inputMethod.hide()
+            }
+            Text {
+                anchors { left: search.left; right: search.right; verticalCenter: parent.verticalCenter }
+                visible: search.typed === ""
+                elide: Text.ElideRight
+                text: "搜索城市：拼音、英文或中文"
+                font.pixelSize: 34
+                color: Theme.secondary
+            }
+            MouseArea {
+                id: clearButton
+                anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+                width: 88
+                visible: search.typed !== ""
+                onClicked: {
+                    Qt.inputMethod.reset()  // 丢掉还没上屏的拼音
+                    search.text = ""
+                }
+                Image {
+                    anchors.centerIn: parent
+                    width: 36
+                    height: 36
+                    sourceSize: Qt.size(width, height)
+                    source: "qrc:/icons/x.svg"
+                }
+            }
+        }
+
         ListView {
             id: list
             property string openCityId: ""  // 露出“删除”的那一行
-            anchors { left: parent.left; right: parent.right; top: header.bottom }
-            height: root.panelHeight - header.height - attribution.height - root.bottomInset
+            anchors { left: parent.left; right: parent.right; top: searchBox.bottom }
+            height: attribution.y - y
             clip: true
             boundsBehavior: Flickable.DragAndOvershootBounds
             model: weather.cities
@@ -121,6 +192,18 @@ Item {
                 }
             }
 
+            footer: Text {
+                x: Theme.margin
+                width: list.width - 2 * Theme.margin
+                height: visible ? 104 : 0
+                visible: text !== ""
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                text: weather.searchMessage
+                font.pixelSize: 30
+                color: Theme.secondary
+            }
+
             move: Transition { enabled: root.shown; NumberAnimation { properties: "y"; duration: 200; easing.type: Easing.OutCubic } }
             displaced: Transition { enabled: root.shown; NumberAnimation { properties: "y"; duration: 200; easing.type: Easing.OutCubic } }
 
@@ -134,7 +217,7 @@ Item {
         Text {
             id: attribution
             x: Theme.margin
-            y: root.panelHeight - root.bottomInset - height
+            y: root.panelHeight - root.footerInset - height
             width: parent.width - 2 * Theme.margin
             height: 64
             verticalAlignment: Text.AlignVCenter

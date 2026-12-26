@@ -152,6 +152,16 @@ void CityStore::addToHistory(const City &city, const QDateTime &selectedAt)
     commit(ok, query);
 }
 
+void CityStore::setEnglishName(const QString &cityId, const QString &name)
+{
+    QSqlQuery query(database());
+    query.prepare(QStringLiteral("UPDATE history_city SET name_en = ? WHERE id = ?"));
+    query.addBindValue(name);
+    query.addBindValue(cityId);
+    if (!query.exec())
+        qWarning("weather: cannot save English name: %s", qUtf8Printable(query.lastError().text()));
+}
+
 void CityStore::removeFromHistory(const QString &cityId)
 {
     QSqlQuery query(database());

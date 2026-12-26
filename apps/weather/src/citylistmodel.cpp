@@ -21,9 +21,15 @@ QVariant CityListModel::data(const QModelIndex &index, int role) const
     case IdRole: return row.city.id;
     case NameRole: return row.city.name;
     case RegionRole: return row.city.region();
-    case SectionRole: return row.history ? QStringLiteral("历史城市") : QStringLiteral("热门城市");
+    case SectionRole:
+        switch (row.section) {
+        case History: return QStringLiteral("历史城市");
+        case Popular: return QStringLiteral("热门城市");
+        case SearchResult: return QStringLiteral("搜索结果");
+        }
+        return {};
     case CurrentRole: return row.current;
-    case RemovableRole: return row.history;
+    case RemovableRole: return row.section == History;
     case TemperatureRole: return row.temperature;
     case IconRole: return row.icon;
     default: return {};

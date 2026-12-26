@@ -38,6 +38,7 @@ public:
 
     QVector<City> history() const;  // 最近选的在最前
     void addToHistory(const City &city, const QDateTime &selectedAt);  // 排到最前；最多留 20 个
+    void setEnglishName(const QString &cityId, const QString &name);
     void removeFromHistory(const QString &cityId);
 
     Weather weather(const QString &cityId) const;

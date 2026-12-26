@@ -4,7 +4,7 @@
 #include "citystore.h"
 #include "currentweather.h"
 #include "dailyforecast.h"
-#include "qweatherclient.h"
+#include "requestgate.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -28,9 +28,9 @@ public:
     void setVisible(const QVector<City> &cities);
     void refresh();  // 请求看得见的城市里缺少或过期的
 
-    // 主界面也会请求同一个接口，结果和错误都通知这里
+    // 主界面也会请求同一个接口，结果和错误都通知这里，见 RequestGate
     void update(const City &city, const CityStore::Weather &weather);
-    void onError(const QWeatherClient::Result &result);  // 认证失败后不再请求，直到 resume()；429 时停 30 分钟
+    void onError(QWeatherClient::Result::Error error);
     void resume();
 
 private:
@@ -56,6 +56,5 @@ private:
     QVector<City> m_visible;
     mutable QHash<QString, Entry> m_entries;  // 第一次用到时从缓存里读
     int m_running = 0;
-    bool m_stopped = false;
-    QDateTime m_pausedUntil;
+    RequestGate m_gate;
 };

@@ -17,6 +17,9 @@ struct City
     int utcOffsetSecs = 8 * 3600;  // 还没有天气数据时，用来算当地日期
 
     bool isValid() const { return !id.isEmpty() && !name.isEmpty(); }
+    bool isDomestic() const;
+    // 中文匹配名称的任意部分，字母匹配英文名（国内城市是拼音）的开头；热门城市还可以用拼音首字母
+    bool matches(const QString &text) const;
     QString region() const;  // 列表里显示的上级行政区，用来区分同名城市
 
     static City initial();          // 第一次启动时的城市
