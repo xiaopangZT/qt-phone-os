@@ -1,9 +1,8 @@
 #include "citytemperatures.h"
 
+#include "refreshpolicy.h"
+
 static constexpr int kMaxRunning = 4;
-static constexpr int kKeepSecs = 30 * 60;
-static constexpr int kRetrySecs = 60;       // 某个城市失败后，隔多久再试
-static constexpr int kMaxAgeSecs = 60 * 60;  // 列表里不写更新时间，所以太旧的不显示
 
 CityTemperatures::CityTemperatures(QWeatherClient &client, CityStore &store, Clock now, std::function<void()> changed)
     : m_client(client), m_store(store), m_now(std::move(now)), m_changed(std::move(changed))
@@ -26,7 +25,7 @@ static bool isWithin(const QDateTime &time, const QDateTime &now, int secs) { re
 const CityTemperatures::Entry *CityTemperatures::fresh(const City &city) const
 {
     const Entry &e = entry(city);
-    return e.current.isValid() && isWithin(e.fetchedAt, m_now(), kMaxAgeSecs + 1) ? &e : nullptr;
+    return e.current.isValid() && isWithin(e.fetchedAt, m_now(), kStaleSecs + 1) ? &e : nullptr;
 }
 
 QString CityTemperatures::temperature(const City &city) const
@@ -54,6 +53,10 @@ QStringList CityTemperatures::attributions() const
 
 void CityTemperatures::setVisible(const QVector<City> &cities)
 {
+    if (m_visible.isEmpty()) {  // 刚打开面板：之前失败过的，重试间隔从最短的开始
+        for (Entry &e : m_entries)
+            e.failures = qMin(e.failures, 1);
+    }
     m_visible = cities;
     refresh();
 }
@@ -61,7 +64,7 @@ void CityTemperatures::setVisible(const QVector<City> &cities)
 bool CityTemperatures::needsFetch(const City &city) const
 {
     const Entry &e = entry(city);
-    return !e.loading && !isWithin(e.fetchedAt, m_now(), kKeepSecs) && !isWithin(e.triedAt, m_now(), kRetrySecs);
+    return !e.loading && !isWithin(e.fetchedAt, m_now(), kRefreshSecs) && !(e.failures > 0 && isWithin(e.triedAt, m_now(), retryDelaySecs(e.failures)));
 }
 
 void CityTemperatures::refresh()
@@ -85,12 +88,13 @@ void CityTemperatures::fetch(const City &city)
         Entry &e = entry(city);
         e.loading = false;
         e.triedAt = m_now();
+        ++e.failures;  // 成功时由 update() 清零
         if (result.error == QWeatherClient::Result::None && CurrentWeather::fromJson(result.body).isValid()) {
             const CityStore::Weather weather { result.body, m_now(), {}, {} };
             m_store.saveWeather(city.id, weather);
             update(city, weather);
         } else {
-            onError(result.error);
+            onError(result);
         }
         refresh();
     });
@@ -101,18 +105,18 @@ void CityTemperatures::update(const City &city, const CityStore::Weather &weathe
     Entry &e = entry(city);
     e.current = CurrentWeather::fromJson(weather.current);
     e.fetchedAt = weather.currentAt;
+    e.failures = 0;
     if (!weather.daily.isEmpty())
         e.daily = DailyForecast::fromJson(weather.daily);
     m_changed();
 }
 
-void CityTemperatures::onError(QWeatherClient::Result::Error error)
+void CityTemperatures::onError(const QWeatherClient::Result &result)
 {
-    using Result = QWeatherClient::Result;
-    if (error == Result::Unauthorized || error == Result::Forbidden)
+    if (result.isAuthError())
         m_stopped = true;
-    else if (error == Result::RateLimited)
-        m_pausedUntil = m_now().addSecs(kKeepSecs);
+    else if (result.error == QWeatherClient::Result::RateLimited)
+        m_pausedUntil = m_now().addSecs(kRefreshSecs);
 }
 
 void CityTemperatures::resume()

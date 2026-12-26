@@ -5,11 +5,8 @@ Item {
     id: root
     signal switchCityClicked()
 
-    Item {
-        id: info
+    SwitchFade {
         anchors { left: parent.left; right: button.left; rightMargin: 24; top: parent.top; bottom: parent.bottom }
-        opacity: weather.switching ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: weather.switching ? Theme.fadeOut : Theme.fadeIn } }
 
         Image {
             id: pin

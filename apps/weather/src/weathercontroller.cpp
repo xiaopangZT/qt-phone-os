@@ -1,12 +1,12 @@
 #include "weathercontroller.h"
 
 #include "mockdata.h"
+#include "refreshpolicy.h"
 
 #include <QDebug>
 #include <QDir>
 #include <QLocale>
 #include <QSet>
-#include <QSettings>
 #include <QUrlQuery>
 
 #include <algorithm>
@@ -17,10 +17,6 @@ static const QDateTime kEarliestValidTime(QDate(2026, 12, 1), QTime(0, 0), Qt::U
 
 static constexpr int kForecastDays = 5;
 
-static constexpr int kRefreshSecs = 30 * 60;
-static constexpr int kRetrySecs[] = { 60, 2 * 60, 5 * 60 };  // 断网或服务器出错后的前几次，之后按 kRefreshSecs
-static constexpr int kStaleSecs = 60 * 60;  // 超过这么久没更新，就显示更新时间
-
 template<typename DateOrDateTime>
 static QString chineseDate(const DateOrDateTime &date, const QString &format)
 {
@@ -30,8 +26,6 @@ static QString chineseDate(const DateOrDateTime &date, const QString &format)
 static QString clockTime(const QDateTime &time) { return time.isValid() ? time.toString(QStringLiteral("HH:mm")) : kNoData; }
 
 static QString degrees(double value) { return QString::number(std::lround(value)); }
-
-static QString settingsFile(const WeatherConfig &config) { return QDir(config.dataDir).filePath(QStringLiteral("settings.ini")); }
 
 WeatherConfig WeatherConfig::forApp(const QString &appDir, const QString &dataDir, const QString &fakeServer, const QString &mockScene)
 {
@@ -59,7 +53,7 @@ WeatherController::WeatherController(WeatherConfig config, QObject *parent)
     , m_store(m_config.dataDir)
     , m_temperatures(m_client, m_store, m_config.now, [this] { updateCityList(); })
     , m_cityList(new CityListModel(this))
-    , m_city(savedCity())
+    , m_city(m_store.currentCity())
 {
     m_recheck.setSingleShot(true);
     connect(&m_recheck, &QTimer::timeout, this, &WeatherController::load);
@@ -74,7 +68,7 @@ WeatherController::WeatherController(WeatherConfig config, QObject *parent)
     m_tick.start(m_config.tickMs);
 
     QStringList cached { m_city.id };
-    for (const QVector<City> &cities : { m_store.history(), m_config.hotCities }) {
+    for (const QVector<City> &cities : { m_store.history(), m_config.popularCities }) {
         for (const City &city : cities)
             cached.append(city.id);
     }
@@ -240,35 +234,6 @@ void WeatherController::startOver()
     setStatus(Loading);
 }
 
-City WeatherController::savedCity() const
-{
-    if (m_config.dataDir.isEmpty())
-        return City::initial();
-    const QSettings settings(settingsFile(m_config), QSettings::IniFormat);
-    const auto text = [&](const char *key) { return settings.value(QStringLiteral("city/") + QLatin1String(key)).toString(); };
-    bool ok[3];
-    const City city { text("id"), text("name"), text("nameEn"), text("adm2"), text("adm1"), text("country"),
-                      text("latitude").toDouble(&ok[0]), text("longitude").toDouble(&ok[1]), text("utcOffset").toInt(&ok[2]) };
-    return city.isValid() && ok[0] && ok[1] && ok[2] ? city : City::initial();
-}
-
-void WeatherController::saveCity() const
-{
-    if (m_config.dataDir.isEmpty())
-        return;
-    QSettings settings(settingsFile(m_config), QSettings::IniFormat);
-    settings.beginGroup(QStringLiteral("city"));
-    settings.setValue(QStringLiteral("id"), m_city.id);
-    settings.setValue(QStringLiteral("name"), m_city.name);
-    settings.setValue(QStringLiteral("nameEn"), m_city.nameEn);
-    settings.setValue(QStringLiteral("adm2"), m_city.adm2);
-    settings.setValue(QStringLiteral("adm1"), m_city.adm1);
-    settings.setValue(QStringLiteral("country"), m_city.country);
-    settings.setValue(QStringLiteral("latitude"), m_city.latitude);
-    settings.setValue(QStringLiteral("longitude"), m_city.longitude);
-    settings.setValue(QStringLiteral("utcOffset"), m_city.utcOffsetSecs);
-}
-
 void WeatherController::updateCityList()
 {
     QVector<CityListModel::Row> rows;
@@ -282,7 +247,7 @@ void WeatherController::updateCityList()
         }
     };
     append(m_store.history(), true);
-    append(m_config.hotCities, false);
+    append(m_config.popularCities, false);
     m_cityList->setRows(rows);
     emit listAttributionsChanged();
 }
@@ -295,10 +260,8 @@ void WeatherController::setVisibleRows(int first, int last)
 
 void WeatherController::updateVisibleCities()
 {
-    if (!clockIsValid())
-        return;
-    QVector<City> cities;
-    for (int i = qMax(m_visibleRows.first, 0); i <= m_visibleRows.second && i < m_cityList->rowCount(); ++i)
+    QVector<City> cities;  // 系统时间不对时不能请求，当作都看不见
+    for (int i = qMax(m_visibleRows.first, 0); clockIsValid() && i <= m_visibleRows.second && i < m_cityList->rowCount(); ++i)
         cities.append(m_cityList->rows().at(i).city);
     if (!m_config.mockScene.isEmpty()) {
         for (const City &city : cities)
@@ -317,7 +280,7 @@ void WeatherController::selectCity(const QString &cityId)
     const bool sameCity = cityId == m_city.id;
     m_city = row->city;
     m_store.addToHistory(m_city, m_config.now());
-    saveCity();
+    m_store.setCurrentCity(m_city);
     updateCityList();
     if (sameCity && m_pending > 0)
         return;
@@ -389,13 +352,13 @@ void WeatherController::onFinished()
     using Result = QWeatherClient::Result;
     const Result::Error error = std::max(m_currentResult.error, m_dailyResult.error);
     if (error != Result::None) {
-        fail(error);
+        fail({ error, {} });
         return;
     }
     const QDateTime now = m_config.now();
     const CityStore::Weather weather { m_currentResult.body, now, m_dailyResult.body, now };
     if (!show(weather)) {
-        fail(Result::Service);
+        fail({ Result::Service, {} });
         return;
     }
     m_store.saveWeather(m_city.id, weather);
@@ -428,15 +391,15 @@ bool WeatherController::show(const CityStore::Weather &source)
     return true;
 }
 
-void WeatherController::fail(QWeatherClient::Result::Error error)
+void WeatherController::fail(const QWeatherClient::Result &result)
 {
     using Result = QWeatherClient::Result;
     // 和风会冻结反复报错的账号，所以认证失败后不自动重试
-    m_onlyManualRetry = error == Result::Unauthorized || error == Result::Forbidden;
-    m_temperatures.onError(error);
+    m_onlyManualRetry = result.isAuthError();
+    m_temperatures.onError(result);
     if (switching())
         showCache();
-    switch (error) {
+    switch (result.error) {
     case Result::MissingCredentials:
         setStatus(MissingCredentials, QStringLiteral("缺少和风凭据"));
         m_recheck.start(m_config.credentialsCheckMs);
@@ -460,9 +423,8 @@ void WeatherController::fail(QWeatherClient::Result::Error error)
     case Result::None:
         break;
     }
-    const bool early = m_failures < int(std::size(kRetrySecs));
-    m_nextLoad = m_config.now().addSecs(early ? kRetrySecs[m_failures++] : kRefreshSecs);
-    setStatus(Failed, error == Result::Network ? QStringLiteral("网络连接失败") : QStringLiteral("天气服务暂时不可用"));
+    m_nextLoad = m_config.now().addSecs(retryDelaySecs(++m_failures));
+    setStatus(Failed, result.error == Result::Network ? QStringLiteral("网络连接失败") : QStringLiteral("天气服务暂时不可用"));
 }
 
 void WeatherController::setStatus(Status status, const QString &message)

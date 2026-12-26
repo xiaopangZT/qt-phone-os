@@ -30,7 +30,7 @@ public:
 
     // 主界面也会请求同一个接口，结果和错误都通知这里
     void update(const City &city, const CityStore::Weather &weather);
-    void onError(QWeatherClient::Result::Error error);  // 认证失败后不再请求，直到 resume()；429 时停 30 分钟
+    void onError(const QWeatherClient::Result &result);  // 认证失败后不再请求，直到 resume()；429 时停 30 分钟
     void resume();
 
 private:
@@ -40,6 +40,7 @@ private:
         DailyForecast daily;  // 只有打开过的城市才有，用来判断昼夜
         QDateTime fetchedAt;
         QDateTime triedAt;
+        int failures = 0;
         bool loading = false;
     };
 

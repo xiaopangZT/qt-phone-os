@@ -1372,11 +1372,11 @@ private slots:
     void keepsTwentyCitiesInHistory()
     {
         WeatherConfig many = cachedConfig();
-        many.hotCities.clear();
+        many.popularCities.clear();
         for (int i = 1; i <= 21; ++i) {
             City city = kBeijing;
             city.id = city.name = QString::number(i);
-            many.hotCities.append(city);
+            many.popularCities.append(city);
         }
         const auto history = [](const WeatherController &c) {
             const QStringList sections = rows(c, "section");
@@ -1669,6 +1669,45 @@ private slots:
         QCOMPARE(listRequests().size(), 3);
     }
 
+    void failedTemperaturesRetryWithIncreasingDelays()
+    {
+        WeatherController c(cachedConfig());  // 列表里的城市都返回 404
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        c.setVisibleRows(0, 0);
+        QTRY_COMPARE(listRequests().size(), 1);
+        const auto requestsAfter = [&](int secs) {
+            const int before = listRequests().size();
+            loadsAfter(secs);
+            return listRequests().size() - before;
+        };
+        QTest::qWait(30);
+        for (int minutes : { 1, 2, 5, 30, 30 }) {
+            QCOMPARE(requestsAfter(minutes * 60 - 1), 0);
+            QCOMPARE(requestsAfter(1), 1);
+        }
+        // 重新打开面板时，重新从 1 分钟开始
+        c.setVisibleRows(-1, -1);
+        QCOMPARE(requestsAfter(60), 0);
+        c.setVisibleRows(0, 0);
+        QTRY_COMPARE(listRequests().size(), 7);
+    }
+
+    void closedPanelFetchesNothingAfterTheClockRecovers()
+    {
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        c.setVisibleRows(0, 0);
+        QTRY_COMPARE(listRequests().size(), 1);
+        const QDateTime synced = m_now;
+        setNow("2017-08-04T23:00:00+08:00");
+        QTest::qWait(30);
+        c.setVisibleRows(-1, -1);
+        m_now = synced.addSecs(3600);
+        QTRY_COMPARE(currentRequests().size(), 2);
+        QTest::qWait(60);
+        QCOMPARE(listRequests().size(), 1);
+    }
+
     void oldTemperaturesAreNotShown()
     {
         serveCity(kBeijing, -6);
@@ -1766,7 +1805,7 @@ private slots:
                            { 200, json(replaced(currentWeather(), "validTime", "2026-12-26T09:15+00:00")) });
         setNow("2026-12-26T17:59:00+08:00");  // 伦敦时间 09:59
         WeatherConfig two = cachedConfig();
-        two.hotCities = cities;
+        two.popularCities = cities;
         WeatherController c(two);
         c.setVisibleRows(0, 1);
         QTRY_COMPARE(rows(c, "icon"), (QStringList { "101", "101" }));

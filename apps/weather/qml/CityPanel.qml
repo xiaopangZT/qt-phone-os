@@ -37,7 +37,7 @@ Item {
         radius: Theme.radius
         color: Theme.panel
         Behavior on y {
-            enabled: !header.pressed
+            enabled: !header.dragging
             NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
         }
 
@@ -46,15 +46,20 @@ Item {
         // 顶部：下拉关闭
         MouseArea {
             id: header
+            property bool dragging: false
             property real startY: 0
             width: parent.width
             height: 104
             preventStealing: true
-            onPressed: startY = mapToItem(root, mouse.x, mouse.y).y
+            onPressed: {
+                startY = mapToItem(root, mouse.x, mouse.y).y
+                dragging = true
+            }
             onPositionChanged: panel.dragOffset = Math.max(0, mapToItem(root, mouse.x, mouse.y).y - startY)
             onReleased: finish()
             onCanceled: finish()
             function finish() {
+                dragging = false  // 先恢复动画，再改位置
                 if (panel.dragOffset > 120)
                     root.shown = false
                 panel.dragOffset = 0

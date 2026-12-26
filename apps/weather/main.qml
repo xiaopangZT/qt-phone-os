@@ -32,11 +32,17 @@ AppWindow {
                 height: 96
                 onSwitchCityClicked: cityPanel.shown = true
             }
-            Item {
+            SwitchFade {
                 id: content
+                readonly property bool hasWeather: weather.hasWeather
                 anchors.fill: parent
-                opacity: weather.switching ? 0 : 1
-                Behavior on opacity { NumberAnimation { duration: weather.switching ? Theme.fadeOut : Theme.fadeIn } }
+                // 从加载中变成有数据时也淡入
+                onHasWeatherChanged: {
+                    if (hasWeather && !switching) {
+                        opacity = 0
+                        fade(1, Theme.fadeIn)
+                    }
+                }
 
                 CurrentWeather {
                     y: 128

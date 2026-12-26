@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QJsonDocument>
+#include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -30,7 +31,8 @@ static constexpr int kSqliteCantOpen = 14;
 static constexpr int kSqliteNotADb = 26;
 
 CityStore::CityStore(const QString &dataDir)
-    : m_connection(QUuid::createUuid().toString())
+    : m_settingsFile(dataDir.isEmpty() ? QString() : QDir(dataDir).filePath(QStringLiteral("settings.ini")))
+    , m_connection(QUuid::createUuid().toString())
 {
     QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connection);
     if (dataDir.isEmpty() || !openFile(dataDir))
@@ -86,6 +88,33 @@ CityStore::OpenResult CityStore::open(const QString &path)
         return Broken;
     qWarning("weather: cannot open database: %s", qUtf8Printable(error.text()));
     return Unavailable;
+}
+
+City CityStore::currentCity() const
+{
+    if (m_settingsFile.isEmpty())
+        return City::initial();
+    QSettings settings(m_settingsFile, QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("city"));
+    const auto text = [&settings](const char *key) { return settings.value(QLatin1String(key)).toString(); };
+    bool ok[3];
+    const City city { text("id"), text("name"), text("nameEn"), text("adm2"), text("adm1"), text("country"),
+                      text("latitude").toDouble(&ok[0]), text("longitude").toDouble(&ok[1]), text("utcOffset").toInt(&ok[2]) };
+    return city.isValid() && ok[0] && ok[1] && ok[2] ? city : City::initial();
+}
+
+void CityStore::setCurrentCity(const City &city)
+{
+    if (m_settingsFile.isEmpty())
+        return;
+    QSettings settings(m_settingsFile, QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("city"));
+    const QPair<const char *, QVariant> values[] = {
+        { "id", city.id }, { "name", city.name }, { "nameEn", city.nameEn }, { "adm2", city.adm2 }, { "adm1", city.adm1 },
+        { "country", city.country }, { "latitude", city.latitude }, { "longitude", city.longitude }, { "utcOffset", city.utcOffsetSecs },
+    };
+    for (const auto &value : values)
+        settings.setValue(QLatin1String(value.first), value.second);
 }
 
 QVector<City> CityStore::history() const

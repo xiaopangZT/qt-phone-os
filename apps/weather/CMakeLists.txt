@@ -29,6 +29,7 @@ add_library(weathercore STATIC
   src/jwtsigner.cpp src/jwtsigner.h
   src/mockdata.cpp src/mockdata.h
   src/qweatherclient.cpp src/qweatherclient.h
+  src/refreshpolicy.h
   src/weathercontroller.cpp src/weathercontroller.h)
 set_target_properties(weathercore PROPERTIES AUTOMOC ON)
 target_include_directories(weathercore PUBLIC src)

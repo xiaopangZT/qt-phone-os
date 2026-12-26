@@ -9,6 +9,7 @@
         <file>qml/DetailCard.qml</file>
         <file>qml/ForecastCard.qml</file>
         <file>qml/StatusView.qml</file>
+        <file>qml/SwitchFade.qml</file>
         <file>qml/Theme.qml</file>
         <file>qml/TopBar.qml</file>
         <file>icons/check.svg</file>

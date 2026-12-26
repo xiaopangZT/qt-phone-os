@@ -10,7 +10,7 @@
 |---|---|
 | `src/weathercontroller.*` | `WeatherController`：唯一给界面用的 C++ 对象，也是唯一的测试接缝 |
 | `src/qweatherclient.*` | 发请求：JWT 认证，不跟随跳转，日志只写状态码和路径 |
-| `src/citystore.*` | 数据目录里的 `weather.db`（SQLite）：历史城市和天气缓存。当前城市在 `settings.ini` |
+| `src/citystore.*` | 数据目录里的 `settings.ini`（当前城市）和 `weather.db`（SQLite：历史城市和天气缓存） |
 | `src/city.*` | 城市资料和内置的热门城市 |
 | `src/citylistmodel.*`、`src/citytemperatures.*` | 城市面板的列表；列表里的温度 |
 | `src/jwtsigner.*`、`src/credentials.*` | 签发 JWT（Ed25519，libcrypto）、读取凭据 |
@@ -55,7 +55,8 @@ tools/weather-key.sh tspi   # 板子
 ## 切换城市
 
 - 选了新城市后，界面淡出，但数据仍是原来城市的（`WeatherController::switching`），新数据到达后一起换掉。1.5 秒还没到就先显示缓存，没有缓存时显示加载中。旧城市的响应会丢弃。
-- 列表温度每个城市单独请求，只请求看得见的行，最多同时 4 个，30 分钟内不重复。失败的行显示“--”，1 分钟后再试；超过 1 小时的旧温度也显示“--”。
+- 列表温度每个城市单独请求，只请求看得见的行，最多同时 4 个，30 分钟内不重复。失败的行显示“--”，重试间隔和主界面一样，重新打开面板时从 1 分钟开始。
+- 列表里不写更新时间，所以温度最多显示到 1 小时前的，再旧也显示“--”。
 - 列表请求遇到 401、403 后不再请求，直到主界面请求成功；遇到 429 停 30 分钟。
 - 数据目录用不了时，历史城市和缓存只存在内存里。
 

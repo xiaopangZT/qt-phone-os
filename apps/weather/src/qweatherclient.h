@@ -29,6 +29,7 @@ public:
             InvalidCredentials,
         };
         Error error = None;
+        bool isAuthError() const { return error == Unauthorized || error == Forbidden; }
         QJsonObject body;
     };
     using Callback = std::function<void(const Result &)>;

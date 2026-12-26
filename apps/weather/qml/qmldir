@@ -7,3 +7,4 @@ DetailCard 1.0 DetailCard.qml
 StatusView 1.0 StatusView.qml
 CityPanel 1.0 CityPanel.qml
 CityRow 1.0 CityRow.qml
+SwitchFade 1.0 SwitchFade.qml

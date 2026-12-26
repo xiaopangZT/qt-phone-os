@@ -25,7 +25,7 @@ struct WeatherConfig
     QUrl apiUrl;             // 空：https://<凭据里的 host>
     std::function<QDateTime()> now = [] { return QDateTime::currentDateTime(); };
     QString mockScene;       // 不为空时用内置的模拟数据，不读凭据也不发请求，见 mockdata.h
-    QVector<City> hotCities = City::popular();
+    QVector<City> popularCities = City::popular();
     int requestTimeoutMs = 10 * 1000;
     int clockCheckMs = 5 * 1000;         // 等系统时间同步时，隔多久看一次
     int credentialsCheckMs = 30 * 1000;  // 凭据有问题时，隔多久看一次
@@ -137,11 +137,9 @@ private:
     void onFinished();
     void updateCityList();
     void updateVisibleCities();
-    City savedCity() const;
-    void saveCity() const;
     void showCache();  // 显示当前城市的缓存；没有缓存时清空
     bool show(const CityStore::Weather &weather);  // 数据不能用时返回 false，界面不变
-    void fail(QWeatherClient::Result::Error error);
+    void fail(const QWeatherClient::Result &result);
     QDateTime displayTime() const;     // 当前时间；系统时间不对时用数据的获取时间
     DailyForecast::Day today() const;  // 预报里城市当地的今天；没有时无效
     // 城市的当地日期，与设备的时区无关
@@ -163,7 +161,7 @@ private:
     CityTemperatures m_temperatures;
     CityListModel *const m_cityList;
     QPair<int, int> m_visibleRows { -1, -1 };
-    City m_city;       // 用户选的当前城市
+    City m_city;       // 当前城市，即用户选中的
     City m_shownCity;  // 界面上的天气属于哪个城市；切换时，新数据到达前还是原来的
     QTimer m_recheck;
     QTimer m_switchWait;
