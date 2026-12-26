@@ -1,0 +1,262 @@
+{
+ "metadata": {
+  "tag": "test",
+  "attributions": [
+   "https://developer.qweather.com/attribution.html"
+  ]
+ },
+ "days": [
+  {
+   "forecastStartTime": "2026-12-26T00:00+01:00",
+   "forecastEndTime": "2026-12-27T00:00+01:00",
+   "astro": {
+    "sunrise": null,
+    "sunset": null,
+    "moonPhase": "waning-gibbous"
+   },
+   "temperatureMax": {
+    "value": -4.47,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": -14.92,
+    "unit": "°C"
+   },
+   "temperatureAvg": {
+    "value": -9.72,
+    "unit": "°C"
+   },
+   "uvIndexMax": 0,
+   "daytime": {
+    "condition": {
+     "text": "小雪",
+     "code": "400"
+    },
+    "humidity": 0.72
+   },
+   "nighttime": {
+    "condition": {
+     "text": "小雪",
+     "code": "400"
+    },
+    "humidity": 0.66
+   }
+  },
+  {
+   "forecastStartTime": "2026-12-27T00:00+01:00",
+   "forecastEndTime": "2026-12-28T00:00+01:00",
+   "astro": {
+    "sunrise": null,
+    "sunset": null,
+    "moonPhase": "waning-gibbous"
+   },
+   "temperatureMax": {
+    "value": -0.26,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": -4.49,
+    "unit": "°C"
+   },
+   "temperatureAvg": {
+    "value": -1.43,
+    "unit": "°C"
+   },
+   "uvIndexMax": 0,
+   "daytime": {
+    "condition": {
+     "text": "小雪",
+     "code": "400"
+    },
+    "humidity": 0.74
+   },
+   "nighttime": {
+    "condition": {
+     "text": "阴",
+     "code": "104"
+    },
+    "humidity": 0.75
+   }
+  },
+  {
+   "forecastStartTime": "2026-12-28T00:00+01:00",
+   "forecastEndTime": "2026-12-29T00:00+01:00",
+   "astro": {
+    "sunrise": null,
+    "sunset": null,
+    "moonPhase": "waning-gibbous"
+   },
+   "temperatureMax": {
+    "value": -0.37,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": -3.99,
+    "unit": "°C"
+   },
+   "temperatureAvg": {
+    "value": -1.93,
+    "unit": "°C"
+   },
+   "uvIndexMax": 0,
+   "daytime": {
+    "condition": {
+     "text": "阴",
+     "code": "104"
+    },
+    "humidity": 0.75
+   },
+   "nighttime": {
+    "condition": {
+     "text": "多云",
+     "code": "101"
+    },
+    "humidity": 0.76
+   }
+  },
+  {
+   "forecastStartTime": "2026-12-29T00:00+01:00",
+   "forecastEndTime": "2026-12-30T00:00+01:00",
+   "astro": {
+    "sunrise": null,
+    "sunset": null,
+    "moonPhase": "waning-gibbous"
+   },
+   "temperatureMax": {
+    "value": -4.02,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": -9.94,
+    "unit": "°C"
+   },
+   "temperatureAvg": {
+    "value": -7.27,
+    "unit": "°C"
+   },
+   "uvIndexMax": 0,
+   "daytime": {
+    "condition": {
+     "text": "多云",
+     "code": "101"
+    },
+    "humidity": 0.75
+   },
+   "nighttime": {
+    "condition": {
+     "text": "多云",
+     "code": "101"
+    },
+    "humidity": 0.76
+   }
+  },
+  {
+   "forecastStartTime": "2026-12-30T00:00+01:00",
+   "forecastEndTime": "2026-12-31T00:00+01:00",
+   "astro": {
+    "sunrise": null,
+    "sunset": null,
+    "moonPhase": "last-quarter"
+   },
+   "temperatureMax": {
+    "value": -10.25,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": -18.43,
+    "unit": "°C"
+   },
+   "temperatureAvg": {
+    "value": -14.08,
+    "unit": "°C"
+   },
+   "uvIndexMax": 0,
+   "daytime": {
+    "condition": {
+     "text": "晴间多云",
+     "code": "103"
+    },
+    "humidity": 0.78
+   },
+   "nighttime": {
+    "condition": {
+     "text": "晴间多云",
+     "code": "103"
+    },
+    "humidity": 0.74
+   }
+  },
+  {
+   "forecastStartTime": "2026-12-31T00:00+01:00",
+   "forecastEndTime": "2027-01-01T00:00+01:00",
+   "astro": {
+    "sunrise": null,
+    "sunset": null,
+    "moonPhase": "waning-crescent"
+   },
+   "temperatureMax": {
+    "value": -15.21,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": -18.42,
+    "unit": "°C"
+   },
+   "temperatureAvg": {
+    "value": -17.27,
+    "unit": "°C"
+   },
+   "uvIndexMax": 0,
+   "daytime": {
+    "condition": {
+     "text": "多云",
+     "code": "101"
+    },
+    "humidity": 0.8
+   },
+   "nighttime": {
+    "condition": {
+     "text": "薄雾",
+     "code": "500"
+    },
+    "humidity": 0.9
+   }
+  },
+  {
+   "forecastStartTime": "2027-01-01T00:00+01:00",
+   "forecastEndTime": "2027-01-02T00:00+01:00",
+   "astro": {
+    "sunrise": null,
+    "sunset": null,
+    "moonPhase": "waning-crescent"
+   },
+   "temperatureMax": {
+    "value": -8.85,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": -15.67,
+    "unit": "°C"
+   },
+   "temperatureAvg": {
+    "value": -12.32,
+    "unit": "°C"
+   },
+   "uvIndexMax": 0,
+   "daytime": {
+    "condition": {
+     "text": "多云",
+     "code": "101"
+    },
+    "humidity": 0.92
+   },
+   "nighttime": {
+    "condition": {
+     "text": "薄雾",
+     "code": "500"
+    },
+    "humidity": 0.92
+   }
+  }
+ ]
+}

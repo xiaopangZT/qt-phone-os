@@ -106,6 +106,7 @@ res/           (可选)
   bin/launcher
   qml/                 # SDK 共享 QML 组件
   config/phone.conf    # 服务器地址、后台上限、日志级别…
+  config/weather/      # 和风密钥，只有所有者能读；用 tools/weather-key.sh 放置，更新和卸载应用都不动它
   apps/<id>/           # 应用程序本体（更新时整体替换）
   apps/.staging/       # 安装过程中的临时目录
   data/<id>/           # 应用数据（更新时保留，卸载时删除）
@@ -145,7 +146,7 @@ Launcher 启动应用时设置以下环境变量：
   - 实际打包和上传由 `tools/phonepkg.py` 完成，它也可以单独运行
 - 共享 QML 组件（`import Phone.Sdk 1.0`，编进 SDK 的 qrc）：AppWindow（内置 InputPanel 软键盘；内容区避开底部手势条和键盘，键盘停在手势条上方）。
 - SDK 默认设置 `QSG_RENDER_LOOP=basic`（ADR 0009），并安装崩溃处理函数：致命信号时把调用栈写到 stderr（进 `logs/<id>.log`），再按原信号退出。
-- SDK 用静态库：应用除系统 Qt 外不依赖任何共享库，host 仿真也无需部署 SDK。
+- SDK 用静态库：应用除系统 Qt 外不依赖任何共享库，host 仿真也无需部署 SDK。例外：设置和语音助手用到系统的 PulseAudio、ALSA 等库（ADR 0010、0011），天气用系统自带的 libcrypto 签发和风的 JWT（Ed25519，Qt 没有提供）。
 
 ## 5. 服务器（`server/`，FastAPI）
 
@@ -206,6 +207,7 @@ tools/       phonepkg.py
 apps/hello/  示例应用（验证整条流程）
 apps/settings/ 设置应用（WLAN、声音、亮度；直接访问硬件，见 ADR 0010）
 apps/assistant/ 语音助手（对接小智；设备端 MCP 控制外设，见 ADR 0011）
+apps/weather/ 天气（和风天气 v1）
 deploy/      init 脚本、默认配置
 docs/        本文档 + adr/
 ```

@@ -52,7 +52,10 @@ int Application::run(const QUrl &mainQml)
     m_engine.load(mainQml);
     if (m_engine.rootObjects().isEmpty())
         return 1;
-    return exec();
+    const int code = exec();
+    // 应用的 C++ 后端通常是 main() 里的局部变量，比引擎先销毁。界面要在那之前销毁，否则绑定会报 TypeError。
+    qDeleteAll(m_engine.rootObjects());
+    return code;
 }
 
 } // namespace Phone

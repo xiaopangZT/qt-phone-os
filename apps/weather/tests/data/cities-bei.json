@@ -1,0 +1,205 @@
+{
+ "code": "200",
+ "location": [
+  {
+   "id": "907DD",
+   "name": "Reith bei Seefeld",
+   "adm2": "Reith bei Seefeld",
+   "adm1": "蒂罗尔州",
+   "country": "奥地利",
+   "lat": "47.30900",
+   "lon": "11.19800",
+   "utcOffset": "+01:00"
+  },
+  {
+   "id": "C623C",
+   "name": "Weinzierl bei Krems",
+   "adm2": "Weinzierl bei Krems",
+   "adm1": "下奥地利州",
+   "country": "奥地利",
+   "lat": "48.40000",
+   "lon": "15.60000",
+   "utcOffset": "+01:00"
+  },
+  {
+   "id": "77184",
+   "name": "Aeschi bei Spiez",
+   "adm2": "Aeschi bei Spiez",
+   "adm1": "伯恩州",
+   "country": "瑞士",
+   "lat": "46.65100",
+   "lon": "7.70100",
+   "utcOffset": "+01:00"
+  },
+  {
+   "id": "101050606",
+   "name": "北安",
+   "adm2": "黑河",
+   "adm1": "黑龙江省",
+   "country": "中国",
+   "lat": "48.24544",
+   "lon": "126.50874",
+   "utcOffset": "+08:00"
+  },
+  {
+   "id": "101010100",
+   "name": "北京",
+   "adm2": "北京",
+   "adm1": "北京市",
+   "country": "中国",
+   "lat": "39.90499",
+   "lon": "116.40529",
+   "utcOffset": "+08:00"
+  },
+  {
+   "id": "F20B1",
+   "name": "贝鲁特",
+   "adm2": "贝鲁特",
+   "adm1": "贝鲁特省",
+   "country": "黎巴嫩",
+   "lat": "33.88694",
+   "lon": "35.51305",
+   "utcOffset": "+02:00"
+  },
+  {
+   "id": "101132101",
+   "name": "北屯",
+   "adm2": "北屯",
+   "adm1": "新疆维吾尔自治区",
+   "country": "中国",
+   "lat": "47.35318",
+   "lon": "87.82493",
+   "utcOffset": "+08:00"
+  },
+  {
+   "id": "101301301",
+   "name": "北海",
+   "adm2": "北海",
+   "adm1": "广西壮族自治区",
+   "country": "中国",
+   "lat": "21.47334",
+   "lon": "109.11926",
+   "utcOffset": "+08:00"
+  },
+  {
+   "id": "CE271",
+   "name": "贝拉",
+   "adm2": "贝拉",
+   "adm1": "索法拉省",
+   "country": "莫桑比克",
+   "lat": "-19.83333",
+   "lon": "34.85000",
+   "utcOffset": "+02:00"
+  },
+  {
+   "id": "2C7E9",
+   "name": "贝特布里奇",
+   "adm2": "贝特布里奇",
+   "adm1": "南马塔贝莱兰省",
+   "country": "津巴布韦",
+   "lat": "-22.21667",
+   "lon": "30.00000",
+   "utcOffset": "+02:00"
+  },
+  {
+   "id": "EAE78",
+   "name": "贝顿",
+   "adm2": "贝顿",
+   "adm1": "谢菲尔德",
+   "country": "英国",
+   "lat": "53.35000",
+   "lon": "-1.33500",
+   "utcOffset": "+00:00"
+  },
+  {
+   "id": "57F22",
+   "name": "Beith",
+   "adm2": "Beith",
+   "adm1": "北艾尔郡",
+   "country": "英国",
+   "lat": "55.74923",
+   "lon": "-4.63680",
+   "utcOffset": "+00:00"
+  },
+  {
+   "id": "69840",
+   "name": "拜尔罗德",
+   "adm2": "北萨克森县",
+   "adm1": "萨克森",
+   "country": "德国",
+   "lat": "51.56900",
+   "lon": "13.06700",
+   "utcOffset": "+01:00"
+  },
+  {
+   "id": "60EFA",
+   "name": "Al Bayda",
+   "adm2": "Al Bayda",
+   "adm1": "绿山省",
+   "country": "利比亚",
+   "lat": "32.76000",
+   "lon": "21.76200",
+   "utcOffset": "+02:00"
+  },
+  {
+   "id": "129DC",
+   "name": "贝特谢梅什",
+   "adm2": "贝特谢梅什",
+   "adm1": "耶路撒冷区",
+   "country": "以色列",
+   "lat": "31.75139",
+   "lon": "34.98861",
+   "utcOffset": "+02:00"
+  },
+  {
+   "id": "E9737",
+   "name": "Beinamar",
+   "adm2": "Beinamar",
+   "adm1": "西洛贡区",
+   "country": "乍得",
+   "lat": "8.66980",
+   "lon": "15.38130",
+   "utcOffset": "+01:00"
+  },
+  {
+   "id": "622A3",
+   "name": "Beit Jann",
+   "adm2": "Beit Jann",
+   "adm1": "北部区",
+   "country": "以色列",
+   "lat": "32.96500",
+   "lon": "35.37900",
+   "utcOffset": "+02:00"
+  },
+  {
+   "id": "B95B2",
+   "name": "Beiuș",
+   "adm2": "贝尤什",
+   "adm1": "比霍尔县",
+   "country": "罗马尼亚",
+   "lat": "46.65000",
+   "lon": "22.35000",
+   "utcOffset": "+02:00"
+  },
+  {
+   "id": "2D07",
+   "name": "Beit El",
+   "adm2": "Beit El",
+   "adm1": "Judea and Samaria Area",
+   "country": "以色列",
+   "lat": "31.94200",
+   "lon": "35.22200",
+   "utcOffset": "+02:00"
+  },
+  {
+   "id": "B5090",
+   "name": "Beit Aryeh-Ofarim",
+   "adm2": "Beit Aryeh-Ofarim",
+   "adm1": "Judea and Samaria Area",
+   "country": "以色列",
+   "lat": "32.03550",
+   "lon": "35.05380",
+   "utcOffset": "+02:00"
+  }
+ ]
+}

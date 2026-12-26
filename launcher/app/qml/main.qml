@@ -35,7 +35,21 @@ WaylandCompositor {
                 anchors.centerIn: parent
                 scale: win.contentScale
 
-                readonly property bool appShown: appLifecycle.foregroundWindow !== null
+                // 正在显示的应用窗口。新窗口画出第一帧后才换过去，之前保持原来的画面，否则会黑屏一下。
+                property QtObject appWindow: null
+                readonly property bool appShown: appWindow !== null
+                readonly property QtObject nextWindow: appLifecycle.foregroundWindow
+                readonly property bool nextReady: hasContent(nextWindow)
+                onNextWindowChanged: updateAppWindow()
+                onNextReadyChanged: updateAppWindow()
+                function hasContent(window) {
+                    return window !== null && window.surface !== null && window.surface.hasContent
+                }
+                function updateAppWindow() {
+                    // 不用 nextReady：nextWindow 刚变时，它可能还是上一个窗口的值
+                    if (nextWindow === null || hasContent(nextWindow))
+                        appWindow = nextWindow
+                }
                 property bool storeOpen: false
 
                 property string pendingUninstall
@@ -109,7 +123,7 @@ WaylandCompositor {
                         id: appSurface
                         x: 0
                         y: 0
-                        shellSurface: appLifecycle.foregroundWindow
+                        shellSurface: screen.appWindow
                         // 前台窗口是 surface 的主视图（多任务卡片只是附加视图）
                         onShellSurfaceChanged: if (shellSurface) { setPrimary(); takeFocus() }
                     }

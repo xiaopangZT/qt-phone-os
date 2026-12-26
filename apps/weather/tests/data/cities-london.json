@@ -1,0 +1,45 @@
+{
+ "code": "200",
+ "location": [
+  {
+   "id": "BA333",
+   "name": "伦敦",
+   "adm2": "伦敦",
+   "adm1": "英格兰",
+   "country": "英国",
+   "lat": "51.51584",
+   "lon": "-0.09222",
+   "utcOffset": "+00:00"
+  },
+  {
+   "id": "81CD7",
+   "name": "伦敦",
+   "adm2": "伦敦",
+   "adm1": "英格兰",
+   "country": "英国",
+   "lat": "51.50722",
+   "lon": "-0.12750",
+   "utcOffset": "+00:00"
+  },
+  {
+   "id": "EF8A9",
+   "name": "London",
+   "adm2": "Pope County",
+   "adm1": "阿肯色州",
+   "country": "美国",
+   "lat": "35.32580",
+   "lon": "-93.23670",
+   "utcOffset": "-06:00"
+  },
+  {
+   "id": "C0BEA",
+   "name": "London",
+   "adm2": "劳雷尔县",
+   "adm1": "Kentucky",
+   "country": "美国",
+   "lat": "37.12750",
+   "lon": "-84.08420",
+   "utcOffset": "-05:00"
+  }
+ ]
+}

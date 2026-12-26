@@ -72,6 +72,15 @@
 - 用户只能使用 `src/pinmap.cpp` 白名单里的引脚。GPIO3_C1 是屏幕复位脚，不要在任何测试里操作它。没有用户确认，也不要切换排针上的引脚，因为上面可能接着东西。
 - 真实后端启动时会用板子的网卡地址连接官方服务器。只看界面时，加上 `PHONE_APPENV_PHONE_ASSISTANT_BACKEND=mock`。
 
+## 天气（`apps/weather`）
+
+- 数据来自和风 v1 接口（不要用 v7，2027-06-01 停用）。结构、调试变量和出错处理见 `apps/weather/README.md`，用语见 `GLOSSARY.md`。宿主机要装 `libssl-dev libqt5sql5-sqlite`。
+- **密钥不得泄露**：和风私钥、JWT、`kid`、`sub`、`iss` 和 API Host 不进仓库、安装包、日志、界面、截图和命令行参数。源文件在被 git 忽略的 `docs/app-specs/`，用 `tools/weather-key.sh host|tspi` 放到 `<系统根目录>/config/weather/`，每个环境一次。
+- 每次提交前后运行 `tools/weather-leak-check.py`，上传前加上安装包路径。不通过就停下，不要上传。
+- 看界面用 `PHONE_APPENV_PHONE_WEATHER_MOCK=<场景>`，不需要密钥和网络；加 `PHONE_APPENV_PHONE_WEATHER_PAGE=city` 直接打开城市面板。
+- 磁盘慢时 `tst_weather` 要几分钟（SQLite 每次写入都等落盘）。把临时目录放到内存里只要约 30 秒：`TMPDIR=/dev/shm ctest --preset host -R tst_weather`。
+- 板子断电后冷启动时，系统时间从 2017 年开始，联网对时后才正确；`reboot` 不会重现。要测试对时前的表现，先停 `S49chronyd` 再用 `date -s` 改时间，测完改回来并启动它。
+
 ## 服务器与打包（`server/`、`tools/phonepkg.py`）
 
 - Python 环境用 uv 管理，在 `server/` 下执行 `uv sync`；测试是 `cd server && uv run pytest`。

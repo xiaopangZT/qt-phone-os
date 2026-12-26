@@ -34,7 +34,7 @@ It is developed and verified on an **RK3566** board (Taishanpi, Buildroot). Noth
 
 ## Build
 
-Requirements: CMake ≥ 3.16, a C++17 compiler and the Qt 5.15 development packages (Core, Gui, Network, Qml, Quick, Test, Wayland Compositor, Virtual Keyboard). For the host build you also need the QML modules `qml-module-qtquick-layouts` and `qml-module-qt-labs-folderlistmodel` (used by the on-screen keyboard).
+Requirements: CMake ≥ 3.16, a C++17 compiler and the Qt 5.15 development packages (Core, Gui, Network, Qml, Quick, Test, Wayland Compositor, Virtual Keyboard). For the host build you also need the QML modules `qml-module-qtquick-layouts` and `qml-module-qt-labs-folderlistmodel` (used by the on-screen keyboard). The weather app also needs `libssl-dev` and `libqt5sql5-sqlite`; its API key is not in this repository, see [`apps/weather/README.md`](apps/weather/README.md).
 
 ### Host (x86_64, for development)
 
