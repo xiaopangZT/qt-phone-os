@@ -4,8 +4,8 @@
 
 static constexpr int kMaxRunning = 4;
 
-CityTemperatures::CityTemperatures(QWeatherClient &client, CityStore &store, Clock now, std::function<void()> changed)
-    : m_client(client), m_store(store), m_now(std::move(now)), m_changed(std::move(changed))
+CityTemperatures::CityTemperatures(QWeatherClient &client, RequestGate &gate, CityStore &store, Clock now, std::function<void()> changed)
+    : m_client(client), m_gate(gate), m_store(store), m_now(std::move(now)), m_changed(std::move(changed))
 {
 }
 
@@ -93,7 +93,7 @@ void CityTemperatures::fetch(const City &city)
             m_store.saveWeather(city.id, weather);
             update(city, weather);
         } else {
-            onError(result.error);
+            m_gate.onError(result.error, m_now());
         }
         refresh();
     });
@@ -108,12 +108,4 @@ void CityTemperatures::update(const City &city, const CityStore::Weather &weathe
     if (!weather.daily.isEmpty())
         e.daily = DailyForecast::fromJson(weather.daily);
     m_changed();
-}
-
-void CityTemperatures::onError(QWeatherClient::Result::Error error) { m_gate.onError(error, m_now()); }
-
-void CityTemperatures::resume()
-{
-    m_gate.resume();
-    refresh();
 }

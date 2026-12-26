@@ -18,7 +18,7 @@ struct City
 
     bool isValid() const { return !id.isEmpty() && !name.isEmpty(); }
     bool isDomestic() const;
-    // 中文匹配名称的任意部分，字母匹配英文名（国内城市是拼音）的开头；热门城市还可以用拼音首字母
+    // 中文匹配名称的任意部分；字母匹配名称或英文名（国内城市是拼音）里任意一个词的开头；热门城市还可以用拼音首字母
     bool matches(const QString &text) const;
     QString region() const;  // 列表里显示的上级行政区，用来区分同名城市
 

@@ -166,6 +166,7 @@ private:
     WeatherConfig m_config;
     QWeatherClient m_client;
     CityStore m_store;
+    RequestGate m_gate;
     CityTemperatures m_temperatures;
     CitySearch m_search;
     QString m_searchText;

@@ -40,8 +40,8 @@ static QVector<City> parseCities(const QJsonObject &body)
     return cities;
 }
 
-CitySearch::CitySearch(QWeatherClient &client, Clock now, int delayMs, std::function<void()> changed)
-    : m_client(client), m_now(std::move(now)), m_changed(std::move(changed))
+CitySearch::CitySearch(QWeatherClient &client, RequestGate &gate, Clock now, int delayMs, std::function<void()> changed)
+    : m_client(client), m_gate(gate), m_now(std::move(now)), m_changed(std::move(changed))
 {
     m_pause.setSingleShot(true);
     m_pause.setInterval(delayMs);
@@ -57,13 +57,11 @@ void CitySearch::setText(const QString &text)
     ++m_searchId;
     m_results.clear();
     m_error = Result::None;
-    if (isLongEnough(m_text)) {
-        m_state = Searching;
+    m_searching = isLongEnough(m_text);
+    if (m_searching)
         m_pause.start();
-    } else {
-        m_state = Idle;
+    else
         m_pause.stop();
-    }
     m_changed();
 }
 
@@ -84,7 +82,7 @@ void CitySearch::search()
 
 void CitySearch::finish(Error error, const QVector<City> &results)
 {
-    m_state = Finished;
+    m_searching = false;
     m_error = error;
     m_results = results;
     m_changed();

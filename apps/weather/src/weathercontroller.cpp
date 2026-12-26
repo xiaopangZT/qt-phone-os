@@ -67,8 +67,8 @@ WeatherController::WeatherController(WeatherConfig config, QObject *parent)
     , m_config(std::move(config))
     , m_client(m_config.credentialsDir, m_config.apiUrl, m_config.requestTimeoutMs)
     , m_store(m_config.dataDir)
-    , m_temperatures(m_client, m_store, m_config.now, [this] { updateCityList(); })
-    , m_search(m_client, m_config.now, m_config.searchDelayMs, [this] { updateVisibleCities(); })
+    , m_temperatures(m_client, m_gate, m_store, m_config.now, [this] { updateCityList(); })
+    , m_search(m_client, m_gate, m_config.now, m_config.searchDelayMs, [this] { updateVisibleCities(); })
     , m_cityList(new CityListModel(this))
     , m_city(m_store.currentCity())
 {
@@ -257,8 +257,9 @@ void WeatherController::updateCityList()
         for (const City &city : cities) {
             // 和风有时用两个 id 表示同一个地方，如伦敦
             const QString label = city.name + QLatin1Char('\n') + city.region();
-            const bool filtered = section != CityListModel::SearchResult && !m_searchText.isEmpty() && !city.matches(m_searchText);
-            if (filtered || listed.contains(city.id) || listed.contains(label))
+            const bool hidden = section == CityListModel::SearchResult ? listed.contains(label)
+                                                                       : !m_searchText.isEmpty() && !city.matches(m_searchText);
+            if (hidden || listed.contains(city.id))
                 continue;
             listed << city.id << label;
             rows.append({ city, section, city.id == m_city.id, m_temperatures.temperature(city), m_temperatures.icon(city) });
@@ -277,18 +278,16 @@ void WeatherController::setSearchText(const QString &text)
     m_searchText = text.trimmed();
     if (m_config.mockScene.isEmpty())
         m_search.setText(m_searchText);
-    updateVisibleCities();  // 同一个行号可能换成了别的城市
+    updateVisibleCities();
 }
 
 QString WeatherController::searchMessage() const
 {
     if (m_search.isSearching())
         return QStringLiteral("正在搜索…");
-    if (!m_search.isFinished())
-        return QString();
     if (m_search.error() != QWeatherClient::Result::None)
         return errorMessage(m_search.error());
-    return m_cityList->rowCount() == 0 ? QStringLiteral("没有找到相关城市") : QString();
+    return !m_searchText.isEmpty() && m_cityList->rowCount() == 0 ? QStringLiteral("没有找到相关城市") : QString();
 }
 
 void WeatherController::setVisibleRows(int first, int last)
@@ -299,6 +298,7 @@ void WeatherController::setVisibleRows(int first, int last)
 
 void WeatherController::updateVisibleCities()
 {
+    updateCityList();  // 同一个行号可能换成了别的城市
     QVector<City> cities;  // 系统时间不对时不能请求，当作都看不见
     for (int i = qMax(m_visibleRows.first, 0); clockIsValid() && i <= m_visibleRows.second && i < m_cityList->rowCount(); ++i)
         cities.append(m_cityList->rows().at(i).city);
@@ -349,7 +349,6 @@ void WeatherController::addEnglishName()
 void WeatherController::removeCity(const QString &cityId)
 {
     m_store.removeFromHistory(cityId);
-    updateCityList();
     updateVisibleCities();  // 后面的行会移上来
 }
 
@@ -415,8 +414,8 @@ void WeatherController::onFinished()
     m_nextLoad = now.addSecs(kRefreshSecs);
     setStatus(Ready);
     m_temperatures.update(m_city, weather);
-    m_temperatures.resume();
-    m_search.resume();
+    m_gate.resume();
+    m_temperatures.refresh();
 }
 
 bool WeatherController::show(const CityStore::Weather &source)
@@ -446,8 +445,7 @@ void WeatherController::fail(QWeatherClient::Result::Error error)
     using Result = QWeatherClient::Result;
     // 和风会冻结反复报错的账号，所以认证失败后不自动重试
     m_onlyManualRetry = Result::isAuthError(error);
-    m_temperatures.onError(error);
-    m_search.onError(error);
+    m_gate.onError(error, m_config.now());
     if (switching())
         showCache();
     Status status = Failed;

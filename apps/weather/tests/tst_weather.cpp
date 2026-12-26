@@ -1977,6 +1977,13 @@ private slots:
             c.setSearchText(text);
             QTRY_COMPARE(c.searchMessage(), QString("没有找到相关城市"));
         }
+        for (const char *text : { "v", "123", "'" }) {  // 太短，不联网
+            c.setSearchText(text);
+            QCOMPARE(c.searchMessage(), QString("没有找到相关城市"));
+        }
+        c.setSearchText("");
+        QCOMPARE(c.searchMessage(), QString());
+
         // 已经筛选到城市时，不说没有找到
         c.setSearchText("gz");
         QTRY_COMPARE(searches().size(), 3);
@@ -2101,6 +2108,35 @@ private slots:
         c.setSearchText("bei");
         c.setVisibleRows(0, 2);
         QTRY_COMPARE(rows(c, "temperature").mid(0, 4), (QStringList { "13", "13", "13", "--" }));
+    }
+
+    void newRowsAreFetchedWithoutScrolling()
+    {
+        // 行号没变、内容换了，界面不会重新报告，也要马上请求新的行
+        serveSearch({ { "bei", { 200, json(readData("cities-bei.json")) } } });
+        WeatherConfig slowTick = searchConfig();
+        slowTick.tickMs = 60 * 1000;
+        WeatherController c(slowTick);
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        m_server->setFallback({ 200, json(currentWeather()) });
+        c.setVisibleRows(0, 2);
+        QTRY_COMPARE(rows(c, "temperature").count("13"), 3);
+        c.setSearchText("bei");
+        QTRY_COMPARE(rows(c, "name").size(), 20);
+        QTRY_COMPARE(rows(c, "temperature").mid(0, 4), (QStringList { "13", "13", "13", "--" }));
+    }
+
+    void searchAndListStopTogetherAfterAuthenticationFailure()
+    {
+        serveSearch({ { "bei", { 401, "" } } });
+        WeatherController c(searchConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        c.setSearchText("bei");
+        QTRY_COMPARE(c.searchMessage(), QString("和风认证失败"));
+        c.setSearchText("");
+        c.setVisibleRows(0, 9);
+        QTest::qWait(60);
+        QCOMPARE(listRequests(), QStringList());
     }
 
     void searchTextIsEncoded_data()

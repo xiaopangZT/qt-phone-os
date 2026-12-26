@@ -6,14 +6,16 @@ Item {
     property bool shown: false
     property real bottomInset: 0
     property real keyboardInset: 0  // 键盘占用的底部高度，没有弹出时是 0
-    readonly property real panelHeight: Math.min(Math.round(height * 0.7), height - keyboardInset - 40)
-    // 底部留空：避开手势条；键盘弹出时避开中文候选栏，它在键盘上沿外面，高 36 px
-    readonly property real footerInset: keyboardInset > 0 ? 40 : bottomInset
+    readonly property int topGap: 40  // 键盘弹出时，面板上方至少留出的高度
+    readonly property int candidateBarHeight: 40  // 中文候选栏在键盘上沿外面，实际高 36 px
+    readonly property real panelHeight: Math.min(Math.round(height * 0.7), height - keyboardInset - topGap)
+    readonly property real footerInset: keyboardInset > 0 ? candidateBarHeight : bottomInset
     readonly property int sectionHeight: 64
 
     onShownChanged: {
         list.openCityId = ""
         if (shown) {
+            weather.setSearchText(search.typed)
             list.positionViewAtBeginning()
         } else {
             search.focus = false
@@ -41,7 +43,12 @@ Item {
         height: root.panelHeight + radius  // 底部的圆角藏在屏幕外
         y: (root.shown ? root.height - root.keyboardInset - root.panelHeight : root.height) + dragOffset
         visible: y < root.height
-        onVisibleChanged: if (!visible) search.text = ""  // 完全关闭后再清空，免得列表在滑下去时变化
+        onVisibleChanged: {
+            if (!visible) {  // 完全关闭后再清空，免得列表在滑下去时变化
+                search.text = ""
+                weather.setSearchText("")
+            }
+        }
         radius: Theme.radius
         color: Theme.panel
         Behavior on y {
@@ -110,9 +117,12 @@ Item {
             }
             TextInput {
                 id: search
-                // 拼音输入法还没上屏的字母也算，一边打拼音一边筛选。输入法会用撇号分隔音节，去掉
-                readonly property string typed: text.slice(0, cursorPosition) + preeditText.replace(/'/g, "") + text.slice(cursorPosition)
+                // 拼音输入法还没上屏的字母也算，一边打拼音一边筛选。输入法会用空格或撇号分隔音节，去掉
+                readonly property string typed: text.slice(0, cursorPosition) + preeditText.replace(/[\s']/g, "") + text.slice(cursorPosition)
                 onTypedChanged: {
+                    // 点了城市后，搜索框失去焦点，输入法会把没上屏的拼音变成汉字。这时不能再筛选，否则选中的城市就不在列表里了
+                    if (!root.shown)
+                        return
                     list.openCityId = ""
                     weather.setSearchText(typed)
                     list.positionViewAtBeginning()

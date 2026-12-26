@@ -19,7 +19,7 @@ class CityTemperatures
 public:
     using Clock = std::function<QDateTime()>;
 
-    CityTemperatures(QWeatherClient &client, CityStore &store, Clock now, std::function<void()> changed);
+    CityTemperatures(QWeatherClient &client, RequestGate &gate, CityStore &store, Clock now, std::function<void()> changed);
 
     QString temperature(const City &city) const;  // 没有或太旧时是“--”
     QString icon(const City &city) const;         // 没有或太旧时为空
@@ -28,10 +28,8 @@ public:
     void setVisible(const QVector<City> &cities);
     void refresh();  // 请求看得见的城市里缺少或过期的
 
-    // 主界面也会请求同一个接口，结果和错误都通知这里，见 RequestGate
+    // 主界面也会请求同一个接口，结果通知这里
     void update(const City &city, const CityStore::Weather &weather);
-    void onError(QWeatherClient::Result::Error error);
-    void resume();
 
 private:
     struct Entry
@@ -50,11 +48,11 @@ private:
     void fetch(const City &city);
 
     QWeatherClient &m_client;
+    RequestGate &m_gate;
     CityStore &m_store;
     const Clock m_now;
     const std::function<void()> m_changed;
     QVector<City> m_visible;
     mutable QHash<QString, Entry> m_entries;  // 第一次用到时从缓存里读
     int m_running = 0;
-    RequestGate m_gate;
 };
