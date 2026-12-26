@@ -23,7 +23,7 @@ static const QDateTime kEarliestValidTime(QDate(2026, 12, 1), QTime(0, 0), Qt::U
 static constexpr int kForecastDays = 5;
 
 static constexpr int kRefreshSecs = 30 * 60;
-static constexpr int kRetrySecs[] = { 60, 2 * 60, 5 * 60 };  // 断网后的前几次，之后按 kRefreshSecs
+static constexpr int kRetrySecs[] = { 60, 2 * 60, 5 * 60 };  // 断网或服务器出错后的前几次，之后按 kRefreshSecs
 static constexpr int kStaleSecs = 60 * 60;  // 超过这么久没更新，就显示更新时间
 
 template<typename DateOrDateTime>
@@ -69,12 +69,22 @@ WeatherController::WeatherController(WeatherConfig config, QObject *parent)
     load();
 }
 
+QString WeatherController::notice() const
+{
+    if (!hasWeather() || (m_status == Failed && !m_onlyManualRetry))
+        return QString();
+    return m_message;
+}
+
 QString WeatherController::cityName() const { return kCityName; }
+
+bool WeatherController::clockIsValid() const { return m_config.now() >= kEarliestValidTime; }
+
+int WeatherController::utcOffsetSecs() const { return hasWeather() ? m_weather.utcOffsetSecs : kUtcOffsetSecs; }
 
 QDateTime WeatherController::displayTime() const
 {
-    const QDateTime now = m_config.now();
-    return now < kEarliestValidTime && hasWeather() ? m_fetchedAt : now;
+    return !clockIsValid() && hasWeather() ? m_fetchedAt : m_config.now();
 }
 
 DailyForecast::Day WeatherController::today() const { return m_daily.dayAt(displayTime()); }
@@ -82,26 +92,24 @@ DailyForecast::Day WeatherController::today() const { return m_daily.dayAt(displ
 QDate WeatherController::localDateAt(const QDateTime &time) const
 {
     const DailyForecast::Day day = m_daily.dayAt(time);
-    return day.isValid() ? day.date : time.toOffsetFromUtc(hasWeather() ? m_weather.utcOffsetSecs : kUtcOffsetSecs).date();
+    return day.isValid() ? day.date : time.toOffsetFromUtc(utcOffsetSecs()).date();
 }
 
 QDate WeatherController::localDate() const { return localDateAt(displayTime()); }
 
 QString WeatherController::dateText() const
 {
-    return m_config.now() < kEarliestValidTime ? QString() : chineseDate(localDate(), QStringLiteral("M月d日 ddd"));
+    return !clockIsValid() ? QString() : chineseDate(localDate(), QStringLiteral("M月d日 ddd"));
 }
 
 QString WeatherController::updatedText() const
 {
     if (!hasWeather())
         return QString();
-    const QDateTime now = m_config.now();
-    const bool clockValid = now >= kEarliestValidTime;
-    if (clockValid && qAbs(m_fetchedAt.secsTo(now)) <= kStaleSecs)
+    if (clockIsValid() && qAbs(m_fetchedAt.secsTo(m_config.now())) <= kStaleSecs)
         return QString();
-    const QDateTime updated = m_fetchedAt.toOffsetFromUtc(m_weather.utcOffsetSecs);
-    const bool sameDay = clockValid && updated.date() == localDate();
+    const QDateTime updated = m_fetchedAt.toOffsetFromUtc(utcOffsetSecs());
+    const bool sameDay = clockIsValid() && updated.date() == localDate();
     return chineseDate(updated, sameDay ? QStringLiteral("更新于 HH:mm") : QStringLiteral("更新于 M月d日 HH:mm"));
 }
 
@@ -109,7 +117,7 @@ bool WeatherController::isNight() const
 {
     DailyForecast::Day day = today();
     if (!day.isValid())
-        day.start = QDateTime(localDate(), QTime(0, 0), Qt::OffsetFromUTC, hasWeather() ? m_weather.utcOffsetSecs : kUtcOffsetSecs);
+        day.start = QDateTime(localDate(), QTime(0, 0), Qt::OffsetFromUTC, utcOffsetSecs());
     return day.isNightAt(displayTime());
 }
 
@@ -207,7 +215,8 @@ void WeatherController::retry()
 {
     if (!canRetry())
         return;
-    m_needsManualRetry = false;
+    m_onlyManualRetry = false;
+    m_failures = 0;  // 用户正在用，重新从最短的间隔开始
     setStatus(Loading);
     if (m_pending == 0)  // 可能正好在自动重试
         load();
@@ -216,17 +225,19 @@ void WeatherController::retry()
 void WeatherController::load()
 {
     m_lastLoad = m_config.now();
+    // 取消其他安排，免得同时加载两次
+    m_nextLoad = QDateTime();
+    m_recheck.stop();
     if (!m_config.mockScene.isEmpty()) {
         show({ MockData::current(m_config.mockScene), MockData::daily(m_config.mockScene), m_config.now() });
         setStatus(Ready);
         return;
     }
-    if (m_config.now() < kEarliestValidTime) {
+    if (!clockIsValid()) {
         setStatus(WaitingForClock, QStringLiteral("正在等待系统时间同步"));
         m_recheck.start(m_config.clockCheckMs);
         return;
     }
-    m_nextLoad = QDateTime();
     if (m_status != Ready && m_status != Failed)  // 自动刷新和重试时，界面保持原样
         setStatus(Loading);  // 要在 fetch() 之前：凭据有问题时会立即回调
     m_pending = 2;
@@ -262,7 +273,7 @@ void WeatherController::onFinished()
         return;
     }
     m_store.saveWeather(kCityId, weather);
-    m_networkFailures = 0;
+    m_failures = 0;
     m_nextLoad = weather.fetchedAt.addSecs(kRefreshSecs);
     setStatus(Ready);
 }
@@ -292,7 +303,7 @@ void WeatherController::fail(QWeatherClient::Result::Error error)
 {
     using Result = QWeatherClient::Result;
     // 和风会冻结反复报错的账号，所以认证失败后不自动重试
-    m_needsManualRetry = error == Result::Unauthorized || error == Result::Forbidden;
+    m_onlyManualRetry = error == Result::Unauthorized || error == Result::Forbidden;
     switch (error) {
     case Result::MissingCredentials:
         setStatus(MissingCredentials, QStringLiteral("缺少和风凭据"));
@@ -317,8 +328,8 @@ void WeatherController::fail(QWeatherClient::Result::Error error)
     case Result::None:
         break;
     }
-    const bool early = m_networkFailures < int(std::size(kRetrySecs));
-    m_nextLoad = m_config.now().addSecs(early ? kRetrySecs[m_networkFailures++] : kRefreshSecs);
+    const bool early = m_failures < int(std::size(kRetrySecs));
+    m_nextLoad = m_config.now().addSecs(early ? kRetrySecs[m_failures++] : kRefreshSecs);
     setStatus(Failed, error == Result::Network ? QStringLiteral("网络连接失败") : QStringLiteral("天气服务暂时不可用"));
 }
 

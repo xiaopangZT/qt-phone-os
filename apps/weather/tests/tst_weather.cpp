@@ -951,7 +951,7 @@ private slots:
         QVERIFY(QFile::remove(m_tmp->filePath("qweather.txt")));
         WeatherController c(cachedConfig());
         QTRY_COMPARE(c.status(), WeatherController::MissingCredentials);
-        QCOMPARE(c.message(), QString("缺少和风凭据"));
+        QCOMPARE(c.notice(), QString("缺少和风凭据"));
         QCOMPARE(c.temperature(), QString("13"));
         QCOMPARE(currentRequests().size(), 1);
         writeCredentials();
@@ -967,6 +967,7 @@ private slots:
         WeatherController c(cachedConfig());
         QCOMPARE(c.status(), WeatherController::WaitingForClock);
         QVERIFY(c.hasWeather());
+        QCOMPARE(c.notice(), QString("正在等待系统时间同步"));
         // 不知道现在几点，所以按更新时的日期和昼夜显示，并说明更新时间
         QCOMPARE(c.dateText(), QString());
         QCOMPARE(c.updatedText(), QString("更新于 12月26日 15:20"));
@@ -1146,7 +1147,7 @@ private slots:
             QCOMPARE(loadsAfter(minutes * 60 - 1), 0);
             QCOMPARE(loadsAfter(1), 1);
             QTRY_COMPARE(c.status(), WeatherController::Failed);
-            QVERIFY(!c.needsManualRetry());
+            QCOMPARE(c.notice(), QString());
         }
 
         serve(replaced(currentWeather(), "temperature.value", 20));
@@ -1202,6 +1203,34 @@ private slots:
         QTRY_COMPARE(c.status(), WeatherController::Ready);
     }
 
+    void manualRetryRestartsTheDelays()
+    {
+        takeServerDown();
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        for (int i = 0; i < 4; ++i) {
+            c.retry();
+            QTRY_COMPARE(c.status(), WeatherController::Failed);
+        }
+        QCOMPARE(loadsAfter(60), 1);
+    }
+
+    void loadsOnceWhenTheClockIsLostAndRestored()
+    {
+        WeatherConfig slow = cachedConfig();
+        slow.clockCheckMs = 60;
+        WeatherController c(slow);
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        const QDateTime synced = m_now;
+        setNow("2017-08-04T09:00:00+08:00");
+        QTRY_COMPARE(c.status(), WeatherController::WaitingForClock);
+        m_server->setRoute(kCurrentPath, { 200, json(currentWeather()), -1, 150 });
+        m_now = synced.addSecs(3600);
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QTest::qWait(200);
+        QCOMPARE(currentRequests().size(), 2);
+    }
+
     void authenticationFailuresOnlyRetryManually_data()
     {
         QTest::addColumn<int>("httpStatus");
@@ -1222,14 +1251,14 @@ private slots:
         QTRY_COMPARE(c.status(), WeatherController::Failed);
         QCOMPARE(c.message(), message);
         QVERIFY(c.hasWeather());
-        QVERIFY(c.needsManualRetry());
+        QCOMPARE(c.notice(), message);
         for (int hours : { 1, 24, 24 })  // 过零点也不请求
             QCOMPARE(loadsAfter(hours * 3600), 0);
 
         serve(currentWeather());
         serveDaily(dailyForecast());
         c.retry();
-        QVERIFY(!c.needsManualRetry());
+        QCOMPARE(c.notice(), QString());
         QTRY_COMPARE(c.status(), WeatherController::Ready);
         QCOMPARE(loadsAfter(30 * 60), 1);  // 恢复自动刷新
     }
@@ -1242,7 +1271,7 @@ private slots:
         WeatherController c(cachedConfig());
         QTRY_COMPARE(c.status(), WeatherController::Failed);
         QCOMPARE(c.message(), QString("请求过于频繁，请稍后再试"));
-        QVERIFY(!c.needsManualRetry());
+        QCOMPARE(c.notice(), QString());
         QCOMPARE(loadsAfter(30 * 60 - 1), 0);
         QCOMPARE(loadsAfter(1), 1);
     }

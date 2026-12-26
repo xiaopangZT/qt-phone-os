@@ -42,7 +42,7 @@ class WeatherController : public QObject
     Q_PROPERTY(Status status READ status NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(bool canRetry READ canRetry NOTIFY changed)
-    Q_PROPERTY(bool needsManualRetry READ needsManualRetry NOTIFY changed)
+    Q_PROPERTY(QString notice READ notice NOTIFY changed)
     Q_PROPERTY(bool hasWeather READ hasWeather NOTIFY changed)
     Q_PROPERTY(QString cityName READ cityName NOTIFY changed)
     Q_PROPERTY(QString dateText READ dateText NOTIFY changed)
@@ -80,7 +80,8 @@ public:
     Status status() const { return m_status; }
     QString message() const { return m_message; }  // 给用户看的说明，正常时为空
     bool canRetry() const { return m_status == Failed; }
-    bool needsManualRetry() const { return m_needsManualRetry; }  // 认证失败：不会自动重试，有缓存时也要提示
+    // 有缓存时也要显示的说明。断网这类会自己恢复的情况为空，界面照常显示缓存
+    QString notice() const;
 
     bool hasWeather() const { return m_weather.isValid(); }
     QString cityName() const;
@@ -120,6 +121,8 @@ private:
     // 城市的当地日期，与设备的时区无关
     QDate localDate() const;
     QDate localDateAt(const QDateTime &time) const;
+    int utcOffsetSecs() const;
+    bool clockIsValid() const;
     bool isNight() const;
     // 界面上随时间变化的内容：日期、昼夜、更新时间
     using TimeState = std::tuple<QDate, bool, QString>;
@@ -134,8 +137,8 @@ private:
     QTimer m_recheck;
     QDateTime m_lastLoad;  // 上一次开始请求的时间
     QDateTime m_nextLoad;  // 下一次自动请求的时间；无效：没有安排
-    bool m_needsManualRetry = false;
-    int m_networkFailures = 0;  // 连续失败的次数，决定隔多久重试
+    bool m_onlyManualRetry = false;  // 认证失败
+    int m_failures = 0;  // 断网或服务器出错的连续次数，决定隔多久重试
     Status m_status = Loading;
     QString m_message;
     // 实时天气和每日预报同时请求，都成功才显示

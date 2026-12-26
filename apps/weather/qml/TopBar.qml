@@ -1,6 +1,6 @@
 import QtQuick 2.15
 
-// 城市名，下面一行是日期和星期；数据旧了显示更新时间，认证失败时说明原因并可以重试
+// 城市名，下面一行是日期和星期；数据旧了显示更新时间，不能自动更新时说明原因
 Item {
     Image {
         id: pin
@@ -31,9 +31,9 @@ Item {
         InfoText { text: weather.dateText }
         InfoText { text: weather.updatedText }
         // 还没有数据时，由 StatusView 说明原因
-        InfoText { text: weather.needsManualRetry && weather.hasWeather ? weather.message : "" }
+        InfoText { text: weather.notice }
         InfoText {
-            visible: weather.needsManualRetry && weather.hasWeather
+            visible: weather.notice !== "" && weather.canRetry
             text: "重试"
             color: Theme.text
             font.underline: true
