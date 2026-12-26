@@ -3,27 +3,10 @@
 #include <QDateTime>
 #include <QHash>
 #include <QJsonArray>
-#include <QSet>
 
 #include <cmath>
 
 static const QString kNoData = QStringLiteral("--");
-
-static QString iconName(const QString &code)
-{
-    // 与 icons/weather/ 里的文件一一对应
-    static const QSet<QString> known = [] {
-        QSet<QString> codes;
-        const int ranges[][2] = { { 100, 104 }, { 150, 153 }, { 300, 318 }, { 350, 351 }, { 399, 410 }, { 456, 457 },
-                                  { 499, 504 }, { 507, 515 }, { 900, 901 } };
-        for (const auto &range : ranges) {
-            for (int code = range[0]; code <= range[1]; ++code)
-                codes.insert(QString::number(code));
-        }
-        return codes;
-    }();
-    return known.contains(code) ? code : QStringLiteral("999");
-}
 
 static QString windDirectionName(const QString &compass)
 {
@@ -41,16 +24,14 @@ static QString windDirectionName(const QString &compass)
 CurrentWeather CurrentWeather::fromJson(const QJsonObject &o)
 {
     const QJsonValue temperature = o["temperature"]["value"];
-    const QJsonObject condition = o["condition"].toObject();
+    const Condition condition = Condition::fromJson(o["condition"]);
     const QDateTime time = QDateTime::fromString(o["validTime"].toString(), Qt::ISODate);
-    const QString text = condition["text"].toString();
-    if (!temperature.isDouble() || text.isEmpty() || !time.isValid())
+    if (!temperature.isDouble() || !condition.isValid() || !time.isValid())
         return {};
 
     CurrentWeather w;
     w.temperature = QString::number(std::lround(temperature.toDouble()));
-    w.condition = text;
-    w.icon = iconName(condition["code"].toVariant().toString());
+    w.condition = condition;
     const QJsonObject wind = o["wind"].toObject();
     w.windDirection = windDirectionName(wind["direction"]["compass"].toString());
     w.windScale = wind["scale"].isDouble() ? QStringLiteral("%1 级").arg(wind["scale"].toInt()) : kNoData;

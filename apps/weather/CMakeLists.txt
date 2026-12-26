@@ -18,9 +18,12 @@ find_package(Qt5 5.15 REQUIRED COMPONENTS Network)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 add_library(weathercore STATIC
+  src/condition.cpp src/condition.h
   src/credentials.cpp src/credentials.h
   src/currentweather.cpp src/currentweather.h
+  src/dailyforecast.cpp src/dailyforecast.h
   src/jwtsigner.cpp src/jwtsigner.h
+  src/mockdata.cpp src/mockdata.h
   src/qweatherclient.cpp src/qweatherclient.h
   src/weathercontroller.cpp src/weathercontroller.h)
 set_target_properties(weathercore PROPERTIES AUTOMOC ON)

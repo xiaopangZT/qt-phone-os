@@ -14,9 +14,8 @@ Rectangle {
                 { icon: "compass", name: "风向", value: weather.windDirection },
                 { icon: "wind", name: "风力", value: weather.windScale },
                 { icon: "droplets", name: "湿度", value: weather.humidity },
-                // 日出日落在每日预报里，见工单 03
-                { icon: "sunrise", name: "日出", value: "--" },
-                { icon: "sunset", name: "日落", value: "--" }
+                { icon: "sunrise", name: "日出", value: weather.sunrise },
+                { icon: "sunset", name: "日落", value: weather.sunset }
             ]
             Item {
                 width: root.width / 5

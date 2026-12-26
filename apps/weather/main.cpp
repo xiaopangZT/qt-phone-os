@@ -15,8 +15,9 @@ int main(int argc, char *argv[])
     const bool hasSourceHan = QFontDatabase().families().contains(sourceHan);
     app.setFont(QFont(hasSourceHan ? sourceHan : QStringLiteral("Noto Sans CJK SC")));
 
-    // 调试用：PHONE_WEATHER_HOST 是假服务器的地址，如 http://127.0.0.1:9123
-    WeatherController weather(WeatherConfig::forApp(app.appDir(), app.dataDir(), qEnvironmentVariable("PHONE_WEATHER_HOST")));
+    // 调试用：PHONE_WEATHER_HOST 是假服务器的地址，如 http://127.0.0.1:9123；PHONE_WEATHER_MOCK 是模拟数据的场景名
+    WeatherController weather(WeatherConfig::forApp(app.appDir(), app.dataDir(), qEnvironmentVariable("PHONE_WEATHER_HOST"),
+                                                    qEnvironmentVariable("PHONE_WEATHER_MOCK")));
 
     qmlRegisterUncreatableType<WeatherController>("Weather", 1, 0, "WeatherController", QStringLiteral("由 C++ 创建"));
     app.engine().rootContext()->setContextProperty(QStringLiteral("weather"), &weather);

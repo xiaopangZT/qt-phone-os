@@ -1,4 +1,6 @@
 singleton Theme 1.0 Theme.qml
+Background 1.0 Background.qml
+ForecastCard 1.0 ForecastCard.qml
 TopBar 1.0 TopBar.qml
 CurrentWeather 1.0 CurrentWeather.qml
 DetailCard 1.0 DetailCard.qml

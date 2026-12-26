@@ -1,6 +1,6 @@
 import QtQuick 2.15
 
-// 图标 + 大号温度（212）、天气描述（54）、最高/最低温度（50，见工单 03）
+// 图标 + 大号温度（212）、天气描述（54）、今天的最高和最低温度（50）
 Item {
     Row {
         id: main
@@ -36,6 +36,7 @@ Item {
         }
     }
     Text {
+        id: description
         anchors.top: main.bottom
         width: parent.width
         height: 54
@@ -45,6 +46,16 @@ Item {
         textFormat: Text.PlainText
         text: weather.condition
         font.pixelSize: 40
+        color: Theme.text
+    }
+    Text {
+        anchors.top: description.bottom
+        width: parent.width
+        height: 50
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        text: "最高 " + weather.high + "°   最低 " + weather.low + "°"
+        font.pixelSize: 36
         color: Theme.text
     }
 }

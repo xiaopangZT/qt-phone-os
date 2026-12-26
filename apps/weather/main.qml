@@ -6,13 +6,9 @@ AppWindow {
     id: window
 
     // 背景铺满全屏，包括底部手势条后面
-    Rectangle {
+    Background {
         width: window.width
         height: window.height
-        gradient: Gradient {
-            GradientStop { position: 0; color: Theme.backgroundTop }
-            GradientStop { position: 1; color: Theme.backgroundBottom }
-        }
     }
 
     // 1080×1192 的舞台（手势条以上），等比缩放
@@ -47,19 +43,11 @@ AppWindow {
                 height: 192
                 visible: weather.hasWeather
             }
-            // 来源标注：和风要求和数据显示在同一页，链接按原样显示
-            Text {
+            ForecastCard {
                 y: 660
                 width: parent.width
-                height: 92
+                height: 532
                 visible: weather.hasWeather
-                horizontalAlignment: Text.AlignRight
-                verticalAlignment: Text.AlignVCenter
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                text: ["和风天气"].concat(weather.attributions).join("  ")
-                font.pixelSize: Theme.smallSize
-                color: Theme.secondary
             }
 
             StatusView {

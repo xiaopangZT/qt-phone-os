@@ -16,24 +16,41 @@
 #include <memory>
 
 static const char *const kCurrentPath = "/weather/v1/current/22.94/113.36";
+static const char *const kDailyPath = "/weather/v1/daily/22.94/113.36";
 static const char *const kKid = "TESTKID001";
 static const char *const kSub = "TESTSUB002";
 static const char *const kIss = "TESTISS003";
 static const char *const kHost = "api.weather.example.com";
 
-// 和风 v1 实时天气的响应，字段按官方文档
-static QJsonObject currentWeather()
+// 2026-12-26 从和风取的真实响应（去掉了没用到的字段）
+static QJsonObject readData(const QString &name)
 {
-    return {
-        { "metadata", QJsonObject { { "tag", "abc" }, { "attributions", QJsonArray { "https://developer.example.com/attribution.html" } } } },
-        { "validTime", "2026-12-25T20:45+08:00" },
-        { "condition", QJsonObject { { "text", "多云" }, { "code", "101" } } },
-        { "temperature", QJsonObject { { "value", 21.6 }, { "unit", "°C" } } },
-        { "humidity", 0.65 },
-        { "wind", QJsonObject { { "direction", QJsonObject { { "degree", 0 }, { "compass", "n" } } },
-                                { "speed", QJsonObject { { "value", 12.3 }, { "unit", "m/s" } } },
-                                { "scale", 6 } } },
-    };
+    QFile f(QStringLiteral(WEATHER_SOURCE_DIR "/tests/data/") + name);
+    if (!f.open(QIODevice::ReadOnly))
+        qFatal("cannot open %s", qPrintable(name));
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+static QJsonObject currentWeather() { return readData("current.json"); }
+static QJsonObject dailyForecast() { return readData("daily.json"); }
+
+// 把 path（用点分隔，数组用下标）指向的值换掉
+static QJsonValue replaced(const QJsonValue &root, QStringList path, const QJsonValue &value)
+{
+    if (path.isEmpty())
+        return value;
+    const QString key = path.takeFirst();
+    if (root.isArray()) {
+        QJsonArray a = root.toArray();
+        a[key.toInt()] = replaced(a[key.toInt()], path, value);
+        return a;
+    }
+    QJsonObject o = root.toObject();
+    o[key] = replaced(o[key], path, value);
+    return o;
+}
+static QJsonObject replaced(const QJsonObject &root, const QString &path, const QJsonValue &value)
+{
+    return replaced(QJsonValue(root), path.split('.'), value).toObject();
 }
 
 static QByteArray json(const QJsonObject &o) { return QJsonDocument(o).toJson(); }
@@ -109,10 +126,21 @@ class TestWeather : public QObject
         return c;
     }
 
-    // 收到的第 index 个请求里的 JWT；验证签名后返回 {header, payload}
+    // 请求实时天气的那些请求。每次加载都会同时请求每日预报
+    QList<TestHttpServer::Request> currentRequests() const
+    {
+        QList<TestHttpServer::Request> list;
+        for (const auto &request : m_server->requests()) {
+            if (request.path == kCurrentPath)
+                list.append(request);
+        }
+        return list;
+    }
+
+    // 收到的第 index 个实时天气请求里的 JWT；验证签名后返回 {header, payload}
     QPair<QJsonObject, QJsonObject> verifiedJwt(int index)
     {
-        const QByteArray auth = m_server->requests().at(index).headers.value("authorization");
+        const QByteArray auth = currentRequests().at(index).headers.value("authorization");
         const QList<QByteArray> parts = auth.mid(int(qstrlen("Bearer "))).split('.');
         const auto decode = [](const QByteArray &part) { return QByteArray::fromBase64(part, QByteArray::Base64UrlEncoding); };
         if (!auth.startsWith("Bearer ") || parts.size() != 3 || auth.contains('=')
@@ -122,6 +150,8 @@ class TestWeather : public QObject
     }
 
     void serve(const QJsonObject &body) { m_server->setRoute(kCurrentPath, { 200, json(body) }); }
+    void serveDaily(const QJsonObject &body) { m_server->setRoute(kDailyPath, { 200, json(body) }); }
+    void setNow(const char *iso) { m_now = QDateTime::fromString(iso, Qt::ISODate); }
 
 private slots:
     void init()
@@ -129,8 +159,9 @@ private slots:
         m_tmp = std::make_unique<QTemporaryDir>();
         m_server = std::make_unique<TestHttpServer>();
         m_key = std::make_unique<TestKey>();
-        m_now = QDateTime::fromString("2026-12-25T20:50:00+08:00", Qt::ISODate);
+        setNow("2026-12-26T15:20:00+08:00");
         serve(currentWeather());
+        serveDaily(dailyForecast());
         writeCredentials();
     }
 
@@ -143,18 +174,18 @@ private slots:
 
         QTRY_COMPARE(c.status(), WeatherController::Ready);
         QVERIFY(c.hasWeather());
-        QCOMPARE(c.dateText(), QString("12月25日 周五"));
-        QCOMPARE(c.temperature(), QString("22"));
+        QCOMPARE(c.dateText(), QString("12月26日 周六"));
+        QCOMPARE(c.temperature(), QString("13"));
         QCOMPARE(c.condition(), QString("多云"));
         QCOMPARE(c.conditionIcon(), QString("101"));
         QCOMPARE(c.windDirection(), QString("北风"));
-        QCOMPARE(c.windScale(), QString("6 级"));
-        QCOMPARE(c.humidity(), QString("65%"));
-        QCOMPARE(c.attributions(), QStringList { "https://developer.example.com/attribution.html" });
+        QCOMPARE(c.windScale(), QString("5 级"));
+        QCOMPARE(c.humidity(), QString("34%"));
+        QCOMPARE(c.attributions(), QStringList { "https://developer.qweather.com/attribution.html" });
         QVERIFY(c.message().isEmpty());
 
-        QCOMPARE(m_server->requests().size(), 1);
-        const auto request = m_server->requests().first();
+        QCOMPARE(currentRequests().size(), 1);
+        const auto request = currentRequests().first();
         QCOMPARE(request.method, QByteArray("GET"));
         QCOMPARE(request.query.queryItemValue("localTime"), QString("true"));
         QCOMPARE(request.query.queryItemValue("lang"), QString("zh"));
@@ -186,7 +217,7 @@ private slots:
         row("没有风", "wind", QJsonValue(), "windScale", "--");
         row("未知天气代码用通用图标", "condition.code", "777", "conditionIcon", "999");
         row("未知代码仍显示描述", "condition.text", "火山灰", "condition", "火山灰");
-        row("城市当地日期", "validTime", "2026-12-26T01:45+13:00", "dateText", "12月26日 周六");
+        row("城市当地日期", "validTime", "2026-12-25T21:15-10:00", "dateText", "12月25日 周五");
     }
 
     void convertsValues()
@@ -195,12 +226,7 @@ private slots:
         QFETCH(QJsonValue, value);
         QFETCH(QByteArray, property);
         QFETCH(QString, expected);
-        std::function<QJsonObject(QJsonObject, QStringList)> replaced = [&](QJsonObject o, QStringList keys) {
-            const QString key = keys.takeFirst();
-            o[key] = keys.isEmpty() ? value : QJsonValue(replaced(o[key].toObject(), keys));
-            return o;
-        };
-        serve(replaced(currentWeather(), path.split('.')));
+        serve(replaced(currentWeather(), path, value));
         WeatherController c(config());
         QTRY_COMPARE(c.status(), WeatherController::Ready);
         QCOMPARE(c.property(property).toString(), expected);
@@ -219,11 +245,247 @@ private slots:
             QVERIFY2(resources.contains("<file>icons/weather/" + icon.fileName().toUtf8() + "</file>"), qPrintable(icon.fileName()));
             QJsonObject body = currentWeather();
             body["condition"] = QJsonObject { { "text", "x" }, { "code", icon.baseName() } };
+            // 夜间样式只在夜里用
+            const bool nightIcon = QStringList { "150", "151", "152", "153", "350", "351", "456", "457" }.contains(icon.baseName());
+            setNow(nightIcon ? "2026-12-26T22:00:00+08:00" : "2026-12-26T12:00:00+08:00");
             serve(body);
             WeatherController c(config());
             QTRY_COMPARE(c.status(), WeatherController::Ready);
             QCOMPARE(c.conditionIcon(), icon.baseName());
         }
+    }
+
+    // ---- 每日预报 ----
+
+    static QStringList column(const WeatherController &c, const char *key)
+    {
+        QStringList values;
+        for (const QVariant &day : c.forecast())
+            values << day.toMap().value(key).toString();
+        return values;
+    }
+
+    void showsForecastForNextFiveDays()
+    {
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        const auto request = m_server->requests().last().path == kDailyPath ? m_server->requests().last() : m_server->requests().first();
+        QCOMPARE(request.query.queryItemValue("days"), QString("7"));
+        QCOMPARE(request.query.queryItemValue("localTime"), QString("true"));
+
+        // 今天的数据在上半部分
+        QCOMPARE(c.high(), QString("14"));
+        QCOMPARE(c.low(), QString("9"));
+        QCOMPARE(c.sunrise(), QString("07:05"));
+        QCOMPARE(c.sunset(), QString("17:48"));
+
+        // 预报从明天开始
+        QCOMPARE(column(c, "weekday"), (QStringList { "周日", "周一", "周二", "周三", "周四" }));
+        QCOMPARE(column(c, "date"), (QStringList { "12/27", "12/28", "12/29", "12/30", "12/31" }));
+        QCOMPARE(column(c, "dayText"), (QStringList { "晴", "少云", "小雨", "晴间多云", "多云" }));
+        QCOMPARE(column(c, "dayIcon"), (QStringList { "100", "102", "305", "103", "101" }));
+        QCOMPARE(column(c, "nightText"), (QStringList { "晴", "小雨", "阴", "多云", "多云" }));
+        QCOMPARE(column(c, "nightIcon"), (QStringList { "150", "305", "104", "151", "151" }));
+        QCOMPARE(column(c, "low"), (QStringList { "6", "7", "10", "16", "17" }));
+        QCOMPARE(column(c, "high"), (QStringList { "15", "17", "19", "23", "24" }));
+    }
+
+    void temperatureBarsShareOneScale()
+    {
+        QJsonObject body = dailyForecast();
+        const double lows[] = { -30, 0, 5, 10, 2, 4, -30 };  // 第一个是今天，最后一个超出 5 天，都不算在范围里
+        const double highs[] = { 50, 10, 20, 15, 2, 8, 50 };
+        for (int i = 0; i < 7; ++i) {
+            body = replaced(body, QStringLiteral("days.%1.temperatureMin.value").arg(i), lows[i]);
+            body = replaced(body, QStringLiteral("days.%1.temperatureMax.value").arg(i), highs[i]);
+        }
+        serveDaily(body);
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(column(c, "barStart"), (QStringList { "0", "0.25", "0.5", "0.1", "0.2" }));
+        QCOMPARE(column(c, "barEnd"), (QStringList { "0.5", "1", "0.75", "0.1", "0.4" }));
+    }
+
+    void temperatureBarsFillTheScaleWhenAllDaysAreEqual()
+    {
+        QJsonObject body = dailyForecast();
+        for (int i = 0; i < 7; ++i) {
+            body = replaced(body, QStringLiteral("days.%1.temperatureMin.value").arg(i), 5);
+            body = replaced(body, QStringLiteral("days.%1.temperatureMax.value").arg(i), 5);
+        }
+        serveDaily(body);
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(column(c, "barStart").first(), QString("0"));
+        QCOMPARE(column(c, "barEnd").first(), QString("1"));
+    }
+
+    void forecastMovesOnAtLocalMidnight()
+    {
+        setNow("2026-12-26T23:59:30+08:00");
+        WeatherConfig ticking = config();
+        ticking.tickMs = 20;
+        WeatherController c(ticking);
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(column(c, "date").first(), QString("12/27"));
+        QSignalSpy changed(&c, &WeatherController::changed);
+        QTest::qWait(60);
+        QCOMPARE(changed.count(), 0);  // 没有变化时不打扰界面
+
+        setNow("2026-12-27T00:00:10+08:00");
+        QVERIFY(changed.wait(1000));
+        QCOMPARE(c.dateText(), QString("12月27日 周日"));
+        QCOMPARE(column(c, "date"), (QStringList { "12/28", "12/29", "12/30", "12/31", "1/1" }));
+        QCOMPARE(c.sunset(), QString("17:49"));
+        QCOMPARE(currentRequests().size(), 1);  // 用的是同一份数据
+    }
+
+    void usesTheCitysOwnTimeZone()
+    {
+        // 番禺 12 月 27 日 07:30 时，朗伊尔城是 27 日 00:30；番禺 06:30 时，那里还是 26 日 23:30
+        serve(replaced(currentWeather(), "validTime", "2026-12-26T23:15+01:00"));
+        serveDaily(readData("daily-polar-night.json"));
+        setNow("2026-12-27T06:30:00+08:00");
+        WeatherController before(config());
+        QTRY_COMPARE(before.status(), WeatherController::Ready);
+        QCOMPARE(before.dateText(), QString("12月26日 周六"));
+        QCOMPARE(column(before, "date").first(), QString("12/27"));
+
+        setNow("2026-12-27T07:30:00+08:00");
+        WeatherController after(config());
+        QTRY_COMPARE(after.status(), WeatherController::Ready);
+        QCOMPARE(after.dateText(), QString("12月27日 周日"));
+        QCOMPARE(column(after, "date").first(), QString("12/28"));
+    }
+
+    void polarNightHasNoSunriseOrSunset()
+    {
+        serve(replaced(currentWeather(), "validTime", "2026-12-26T12:00+01:00"));
+        serveDaily(readData("daily-polar-night.json"));
+        setNow("2026-12-26T12:00:00+01:00");
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(c.sunrise(), QString("--"));
+        QCOMPARE(c.sunset(), QString("--"));
+        QCOMPARE(c.high(), QString("-4"));
+        QCOMPARE(c.low(), QString("-15"));
+        QCOMPARE(c.background(), WeatherController::Cloudy);  // 多云；按 6:00–18:00 算白天
+        setNow("2026-12-26T18:00:00+01:00");
+        QCOMPARE(c.background(), WeatherController::Night);
+        setNow("2026-12-26T05:59:00+01:00");
+        QCOMPARE(c.background(), WeatherController::Night);
+    }
+
+    void failsWhenForecastIsUnusable()
+    {
+        m_server->setRoute(kDailyPath, { 500, "" });
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QCOMPARE(c.message(), QString("天气服务暂时不可用"));
+        serveDaily(QJsonObject { { "days", QJsonArray() } });
+        c.retry();
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        serveDaily(dailyForecast());
+        c.retry();
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+    }
+
+    // ---- 昼夜和背景 ----
+
+    void nightStartsAtSunsetAndEndsAtSunrise_data()
+    {
+        QTest::addColumn<QByteArray>("now");
+        QTest::addColumn<bool>("night");
+        QTest::newRow("日出前") << QByteArray("2026-12-26T07:04:59+08:00") << true;
+        QTest::newRow("日出") << QByteArray("2026-12-26T07:05:00+08:00") << false;
+        QTest::newRow("日落前") << QByteArray("2026-12-26T17:47:59+08:00") << false;
+        QTest::newRow("日落") << QByteArray("2026-12-26T17:48:00+08:00") << true;
+    }
+
+    void nightStartsAtSunsetAndEndsAtSunrise()
+    {
+        QFETCH(QByteArray, now);
+        QFETCH(bool, night);
+        serve(replaced(currentWeather(), "condition.code", "100"));
+        setNow(now);
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(c.background(), night ? WeatherController::Night : WeatherController::Clear);
+        QCOMPARE(c.conditionIcon(), QString(night ? "150" : "100"));
+    }
+
+    void backgroundFollowsWeather_data()
+    {
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<WeatherController::Background>("day");
+        QTest::addColumn<WeatherController::Background>("night");
+        using W = WeatherController;
+        const auto row = [](const char *code, W::Background day, W::Background night) { QTest::newRow(code) << QString(code) << day << night; };
+        row("100", W::Clear, W::Night);
+        row("102", W::Clear, W::Night);
+        row("103", W::Clear, W::Night);
+        row("900", W::Clear, W::Night);
+        row("150", W::Clear, W::Night);  // 接口直接给夜间代码时，和对应的白天代码一样
+        row("101", W::Cloudy, W::Night);
+        row("104", W::Cloudy, W::Night);
+        row("901", W::Cloudy, W::Night);
+        row("999", W::Cloudy, W::Night);
+        row("777", W::Cloudy, W::Night);  // 未知代码
+        row("300", W::Rain, W::WetNight);
+        row("399", W::Rain, W::WetNight);
+        row("400", W::Snow, W::WetNight);
+        row("499", W::Snow, W::WetNight);
+        row("502", W::Haze, W::Night);
+        row("515", W::Haze, W::Night);
+    }
+
+    void backgroundFollowsWeather()
+    {
+        QFETCH(QString, code);
+        serve(replaced(currentWeather(), "condition.code", code));
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QTEST(c.background(), "day");
+        setNow("2026-12-26T22:00:00+08:00");
+        QTEST(c.background(), "night");
+    }
+
+    void nightColumnAlwaysUsesNightIcons()
+    {
+        QJsonObject body = dailyForecast();
+        const char *const codes[] = { "100", "301", "407", "305", "150" };
+        for (int i = 0; i < 5; ++i) {
+            body = replaced(body, QStringLiteral("days.%1.daytime.condition.code").arg(i + 1), codes[i]);
+            body = replaced(body, QStringLiteral("days.%1.nighttime.condition.code").arg(i + 1), codes[i]);
+        }
+        serveDaily(body);
+        for (const char *now : { "2026-12-26T12:00:00+08:00", "2026-12-26T22:00:00+08:00" }) {
+            setNow(now);
+            WeatherController c(config());
+            QTRY_COMPARE(c.status(), WeatherController::Ready);
+            QCOMPARE(column(c, "dayIcon"), (QStringList { "100", "301", "407", "305", "100" }));
+            QCOMPARE(column(c, "nightIcon"), (QStringList { "150", "351", "457", "305", "150" }));
+        }
+    }
+
+    // ---- 模拟数据 ----
+
+    void mockScenesCoverEveryBackground()
+    {
+        const QHash<QString, WeatherController::Background> scenes {
+            { "sunny", WeatherController::Clear }, { "cloudy", WeatherController::Cloudy }, { "rain", WeatherController::Rain },
+            { "snow", WeatherController::Snow }, { "haze", WeatherController::Haze }, { "night", WeatherController::Night },
+            { "rain_night", WeatherController::WetNight }, { "snow_night", WeatherController::WetNight },
+            { "long_text", WeatherController::Rain },
+        };
+        for (auto it = scenes.begin(); it != scenes.end(); ++it) {
+            WeatherController c(WeatherConfig::forApp("/nowhere/apps/a", "/nowhere/data/a", QString(), it.key()));
+            QTRY_COMPARE(c.status(), WeatherController::Ready);
+            QCOMPARE(c.background(), it.value());
+            QCOMPARE(c.forecast().size(), 5);
+            QVERIFY(c.sunrise() != "--");
+        }
+        QVERIFY(m_server->requests().isEmpty());
     }
 
     // ---- 认证 ----
@@ -251,16 +513,16 @@ private slots:
         m_server->setRoute(kCurrentPath, { 500, "" });
         WeatherController c(config());
         const auto retryAt = [&](int secs) {
-            const int count = m_server->requests().size();
+            const int count = currentRequests().size();
             m_now = m_now.addSecs(secs);
             c.retry();
-            QTRY_COMPARE(m_server->requests().size(), count + 1);
+            QTRY_COMPARE(currentRequests().size(), count + 1);
             QTRY_COMPARE(c.status(), WeatherController::Failed);
         };
         QTRY_COMPARE(c.status(), WeatherController::Failed);
         retryAt(5 * 60);
         retryAt(9 * 60);  // 共 14 分钟，离到期（签发后 14.5 分钟）不到 1 分钟
-        const auto auth = [&](int i) { return m_server->requests().at(i).headers.value("authorization"); };
+        const auto auth = [&](int i) { return currentRequests().at(i).headers.value("authorization"); };
         QCOMPARE(auth(1), auth(0));
         QVERIFY(auth(2) != auth(0));
         QCOMPARE(verifiedJwt(2).second["iat"].toVariant().toLongLong(), m_now.toSecsSinceEpoch() - 30);
@@ -397,7 +659,7 @@ private slots:
 
         m_now = synced;
         QTRY_COMPARE(c.status(), WeatherController::Ready);
-        QCOMPARE(c.dateText(), QString("12月25日 周五"));
+        QCOMPARE(c.dateText(), QString("12月26日 周六"));
     }
 
     // ---- 请求失败 ----
@@ -427,7 +689,7 @@ private slots:
         QVERIFY(c.canRetry());
         QVERIFY(!c.hasWeather());
         QTest::qWait(60);
-        QCOMPARE(m_server->requests().size(), 1);  // 不会自己重试
+        QCOMPARE(currentRequests().size(), 1);  // 不会自己重试
 
         serve(currentWeather());
         c.retry();
@@ -435,7 +697,7 @@ private slots:
         QVERIFY(!c.canRetry());
         c.retry();  // 加载中再点没有作用
         QTRY_COMPARE(c.status(), WeatherController::Ready);
-        QCOMPARE(m_server->requests().size(), 2);
+        QCOMPARE(currentRequests().size(), 2);
     }
 
     void networkFailures()
@@ -484,7 +746,7 @@ private slots:
         m_server->setRoute(kCurrentPath, { 200, json(currentWeather()), -1, 100 });
         {
             WeatherController c(config());
-            QTRY_COMPARE(m_server->requests().size(), 1);
+            QTRY_COMPARE(currentRequests().size(), 1);
         }
         QTest::qWait(150);
     }

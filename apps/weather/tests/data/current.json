@@ -1,0 +1,62 @@
+{
+ "metadata": {
+  "tag": "test",
+  "attributions": [
+   "https://developer.qweather.com/attribution.html"
+  ]
+ },
+ "validTime": "2026-12-26T15:15+08:00",
+ "condition": {
+  "text": "多云",
+  "code": "101"
+ },
+ "temperature": {
+  "value": 12.92,
+  "unit": "°C"
+ },
+ "feelsLike": {
+  "value": 4.89,
+  "unit": "°C"
+ },
+ "humidity": 0.34,
+ "wind": {
+  "direction": {
+   "degree": 359,
+   "compass": "n"
+  },
+  "speed": {
+   "value": 10.56,
+   "unit": "m/s"
+  },
+  "scale": 5
+ },
+ "windGust": {
+  "value": 16.52,
+  "unit": "m/s"
+ },
+ "precipitation": {
+  "amount": {
+   "value": 0,
+   "unit": "mm"
+  },
+  "intensity": {
+   "value": 0,
+   "unit": "mm/h"
+  },
+  "type": "none"
+ },
+ "pressure": {
+  "value": 1027.4,
+  "unit": "hPa"
+ },
+ "visibility": {
+  "value": 29070,
+  "unit": "m"
+ },
+ "dewPoint": {
+  "value": -2.49,
+  "unit": "°C"
+ },
+ "cloudCover": 0.11,
+ "uvIndex": 2
+}

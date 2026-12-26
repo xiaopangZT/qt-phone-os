@@ -1,5 +1,7 @@
 #pragma once
 
+#include "condition.h"
+
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -8,8 +10,7 @@
 struct CurrentWeather
 {
     QString temperature;  // 整数，不带单位
-    QString condition;
-    QString icon;  // 天气图标名：和风天气代码，不认识的代码是 999
+    Condition condition;
     QString windDirection;
     QString windScale;
     QString humidity;
