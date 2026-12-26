@@ -13,7 +13,7 @@ if(NOT TARGET phonesdk)
   add_subdirectory(${PHONE_SDK_DIR} phonesdk)
 endif()
 
-set(ASSISTANT_VERSION 1.0.1)
+set(ASSISTANT_VERSION 1.0.2)
 
 # 宿主机：apt install libopus-dev libqt5websockets5-dev libpulse-dev libasound2-dev
 find_package(Qt5 5.15 REQUIRED COMPONENTS Network WebSockets)
@@ -55,7 +55,7 @@ phone_add_app(assistant
   ID com.xpang.assistant
   NAME "语音助手"
   VERSION ${ASSISTANT_VERSION}
-  VERSION_CODE 2
+  VERSION_CODE 3
   ICON ${CMAKE_CURRENT_SOURCE_DIR}/icon.png
   DESCRIPTION "按住说话，控制开发板外设")
 
