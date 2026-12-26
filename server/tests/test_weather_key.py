@@ -8,9 +8,11 @@ import gzip
 import io
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import tarfile
+import time
 import zlib
 from pathlib import Path
 
@@ -31,8 +33,7 @@ class Repo:
         self.source.mkdir(parents=True)
         (root / "tools").mkdir()
         for name in ("weather-key.sh", "weather-leak-check.py"):
-            if (TOOLS / name).exists():
-                shutil.copy(TOOLS / name, root / "tools" / name)
+            shutil.copy(TOOLS / name, root / "tools" / name)
         self.pem = self.source / "ed25519-private.pem"
         subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", self.pem], check=True)
         self.key_body = self.pem.read_text().splitlines()[1]
@@ -173,6 +174,58 @@ def test_invalid_private_key_fails(repo, content):
     assert_leak(repo.check(), "ed25519-private.pem")
 
 
+@pytest.mark.parametrize("line", [f'kid="{KID}"', f"kid={KID} # 备注", f"host=https://{HOST}/", f"ISS={ISS}",
+                                  f"iss: {ISS}", "iss=", f"kid={KID}"])
+def test_unrecognized_credential_line_fails(repo, line):
+    """写法不认识时，搜索的就不是真正的密钥，所以必须报错（最后一项是重复的字段）。"""
+    key = line[:4].lower().rstrip("=:")
+    repo.info.write_text("".join(l for l in CREDENTIALS.splitlines(True) if not l.startswith(key)) + line + "\n"
+                         + (line if line == f"kid={KID}" else ""))
+    assert_leak(repo.check(), "qweather.txt 第")
+
+
+def test_comments_and_blank_lines_in_credentials_are_allowed(repo):
+    repo.info.write_text("# 和风凭据\n\n" + CREDENTIALS.replace("=", " = "))
+    assert repo.check().returncode == 0
+
+
+# ---- 换了写法的密钥 ----
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+@pytest.mark.parametrize("form", ["jwt", "xxd-pem", "c-array-seed", "wrapped-body", "base64-of-pem", "gzip", "zlib"])
+def test_reencoded_secret_is_found(repo, form):
+    pem, seed = repo.pem.read_bytes(), base64.b64decode(repo.key_body)[16:]
+    c_array = lambda data: ",\n  ".join(", ".join(f"0x{b:02x}" for b in data[i:i + 12])
+                                         for i in range(0, len(data), 12)).encode()
+    data = {
+        # 凭据标识不是这一份的 JWT 也要拦下
+        "jwt": ".".join([b64url(b'{"alg":"EdDSA","kid":"OTHER"}'), b64url(b'{"sub":"OTHER","iat":1}'),
+                         b64url(bytes(range(64)))]).encode(),
+        "xxd-pem": c_array(pem),
+        "c-array-seed": c_array(seed),
+        "wrapped-body": f'"{repo.key_body[:30]}"\n  "{repo.key_body[30:]}"'.encode(),
+        "base64-of-pem": base64.encodebytes(b"x" + pem),
+        "gzip": gzip.compress(pem),
+        "zlib": b"abcd" + zlib.compress(b"text " * 50 + KID.encode()),
+    }[form]
+    repo.write("a.dat", data)
+    repo.git("add", "-A")
+    assert_leak(repo.check(), "a.dat")
+    repo.commit("提交")
+    assert_leak(repo.check(), "a.dat")
+
+
+def test_wrapped_secret_containing_0x_is_found(repo):
+    """搜 C 数组时会去掉 0x，不能因此漏掉本身含有 0x 的密钥。"""
+    repo.info.write_text(CREDENTIALS.replace(KID, "FAKE0xKID123"))
+    repo.write("a.txt", '"FAKE0xK"\n"ID123"')
+    repo.git("add", "-A")
+    assert_leak(repo.check(), "a.txt")
+
+
 # ---- 密钥源文件必须被忽略 ----
 
 def test_key_files_not_ignored_fail(repo):
@@ -234,6 +287,13 @@ def test_unreadable_or_empty_package_fails(repo, tmp_path, content):
     if content is not None:
         tpk.write_bytes(content)
     assert_leak(repo.check(tpk), "a.tpk")
+
+
+def test_secret_in_package_name_is_not_printed(repo, tmp_path):
+    broken = tmp_path / f"{KID}.tpk"
+    broken.write_bytes(b"broken")
+    assert_leak(repo.check(broken), "不显示")
+    assert_leak(repo.check(make_tpk(broken, {"a": b"1"})), "不显示")
 
 
 def test_truncated_package_fails(repo, tmp_path):
@@ -336,6 +396,31 @@ def test_interrupted_transfer_leaves_old_key_untouched(repo, board):
     config = root / "config/weather"
     assert sorted(p.name for p in config.iterdir()) == ["ed25519-private.pem", "qweather.txt"]
     assert (config / "qweather.txt").read_bytes() == old
+
+
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGKILL])
+def test_killed_placement_leaves_no_copy_behind(repo, tmp_path, sig):
+    """中途被杀时清掉临时文件；SIGKILL 和断电来不及清，由下一次放置清掉。"""
+    bin_dir = tmp_path / "slow"
+    bin_dir.mkdir()
+    (bin_dir / "sync").write_text(f"#!/bin/sh\ntouch {tmp_path}/reached\nsleep 10\n")
+    (bin_dir / "sync").chmod(0o755)
+    proc = subprocess.Popen([repo.root / "tools/weather-key.sh", "host"], start_new_session=True,
+                            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),  # 后台运行时会继承“忽略”
+                            stderr=subprocess.DEVNULL, env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+    deadline = time.monotonic() + 10
+    while not (tmp_path / "reached").exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    config = repo.root / "build-host/sim/config"
+    assert list(config.glob(".weather.*"))
+    os.killpg(proc.pid, sig)
+    assert proc.wait(10) != 0
+    if sig == signal.SIGKILL:
+        assert repo.run("weather-key.sh", "host").returncode == 0
+    deadline = time.monotonic() + 5  # 子进程的清理可能比父进程退出稍晚
+    while list(config.glob(".weather.*")) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not list(config.glob(".weather.*"))
 
 
 @pytest.mark.parametrize("args", [[], ["nowhere"], ["host", "tspi"]])

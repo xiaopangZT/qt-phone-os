@@ -23,9 +23,12 @@ INSTALL='
 set -e
 mkdir -p "$PHONE_ROOT/config"
 umask 077
+# 上次断电或被强行杀掉时留下的临时目录
+rm -rf "$PHONE_ROOT"/config/.weather.*
 dir=$PHONE_ROOT/config/weather
 tmp=$(mktemp -d "$PHONE_ROOT/config/.weather.XXXXXX")
 trap "rm -rf \"$tmp\"" EXIT
+trap "exit 1" HUP INT TERM
 tar -xo -f - -C "$tmp"
 [ -s "$tmp/ed25519-private.pem" ] && [ -s "$tmp/qweather.txt" ]
 chmod 600 "$tmp"/*

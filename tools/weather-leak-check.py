@@ -29,7 +29,12 @@ SIM_CONFIG = ROOT / "build-host" / "sim" / "config" / "weather"
 
 # PKCS#8 里 Ed25519 私钥的固定前缀，后面是 32 字节私钥
 ED25519_PREFIX = bytes.fromhex("302e020100300506032b657004220420")
-ZLIB_HEADER = re.compile(rb"\x78[\x01\x5e\x9c\xda]")
+# qweather.txt 里允许的字段和值的写法；iss 可以没有。值写法不对时搜索的就不是真正的密钥，所以要严格
+FIELDS = {"kid": r"[\w-]+", "sub": r"[\w-]+", "iss": r"[\w-]+", "host": r"[\w-]+(\.[\w-]+)+"}
+OPTIONAL_FIELDS = {"iss"}
+
+COMPRESSED_HEADER = re.compile(rb"\x78[\x01\x5e\x9c\xda]|\x1f\x8b\x08")  # zlib、gzip
+JWT = re.compile(rb"eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{40,}")
 # libcrypto 里也有 "PRIVATE KEY" 字样，所以必须连着 BEGIN 才算 PEM 私钥
 PEM_MARKER = re.compile(rb"BEGIN [A-Z0-9 ]*PRIVATE KEY")
 
@@ -59,11 +64,30 @@ def read_info() -> dict[str, str]:
         lines = INFO_FILE.read_text("utf-8-sig").splitlines()
     except (OSError, UnicodeError):
         raise CheckError(f"读不到凭据文件 {INFO_FILE.relative_to(ROOT)}") from None
-    info = {k.strip(): v.strip() for k, sep, v in (line.partition("=") for line in lines) if sep}
-    missing = [k for k in ("kid", "sub", "host") if not info.get(k)]
+    name = INFO_FILE.relative_to(ROOT)
+    info = {}
+    for number, line in enumerate(lines, 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, _, value = (part.strip() for part in line.partition("="))
+        if key not in FIELDS or key in info or not re.fullmatch(FIELDS[key], value, re.ASCII):
+            raise CheckError(f"{name} 第 {number} 行写法不对：应为 字段=值，字段是 {'、'.join(FIELDS)}，"
+                             "不能重复，值不加引号和行尾注释，host 只写域名")
+        info[key] = value
+    missing = [k for k in FIELDS if k not in info and k not in OPTIONAL_FIELDS]
     if missing:
-        raise CheckError(f"{INFO_FILE.relative_to(ROOT)} 缺少 {'、'.join(missing)}")
+        raise CheckError(f"{name} 缺少 {'、'.join(missing)}")
     return info
+
+
+def base64_forms(data: bytes) -> list[str]:
+    """data 夹在更长的内容里做 base64 时，三种对齐方式下固定不变的那一段（例如 JWT 里的 kid）。"""
+    forms = []
+    for offset in range(3):
+        text = base64.b64encode(bytes(offset) + data).decode()
+        text = text[(offset * 8 + 5) // 6:(offset + len(data)) * 8 // 6]
+        forms += [text, text.replace("+", "-").replace("/", "_")]
+    return forms
 
 
 class Scanner:
@@ -71,30 +95,39 @@ class Scanner:
         der = read_private_key()
         info = read_info()
         seed = der[len(ED25519_PREFIX):]
-        texts = [base64.b64encode(der).decode(), base64.b64encode(seed).decode().rstrip("="),
-                 base64.urlsafe_b64encode(seed).decode().rstrip("="), seed.hex()]
-        texts += [info[k] for k in ("kid", "sub", "iss", "host") if info.get(k)]
-        # QStringLiteral 在可执行文件里是 UTF-16；域名和十六进制不分大小写，所以统一按小写比较
-        self._needles = [t.lower().encode(enc) for t in texts for enc in ("utf-8", "utf-16-le")]
+        needles = {seed.hex().encode(), *(f.encode() for f in base64_forms(seed))}
+        for text in [base64.b64encode(der).decode(), *info.values()]:
+            raw = text.encode()
+            # QStringLiteral 在可执行文件里是 UTF-16；xxd -i 之类会转成十六进制
+            needles |= {raw, text.encode("utf-16-le"), raw.hex().encode(), *(f.encode() for f in base64_forms(raw))}
+        # 域名和十六进制不分大小写，所以统一按小写比较
+        self._needles = {n.lower() for n in needles}
         self._seed = seed
 
     def leaks(self, data: bytes) -> bool:
-        lower = data.lower()
-        return self._seed in data or PEM_MARKER.search(data) is not None or any(n in lower for n in self._needles)
+        """data 或其中压缩过的部分含有密钥。
 
-    def leaks_compressed(self, data: bytes) -> bool:
-        """rcc 会用 zlib 压缩 qrc 里的文件，直接搜可执行文件搜不到，所以把每一段 zlib 数据都解开再搜。
-
+        rcc 会用 zlib 压缩 qrc 里的文件，直接搜可执行文件搜不到，所以每一段压缩数据都解开一层再搜。
         交叉工具链的 rcc 只支持 zlib；宿主机的 rcc 可以用 zstd，这里不支持，但只有交叉编译的包才上传。
         """
+        if self._leaks_plain(data):
+            return True
         view = memoryview(data)
-        for m in ZLIB_HEADER.finditer(data):
+        for m in COMPRESSED_HEADER.finditer(data):
             try:
-                if self.leaks(zlib.decompressobj().decompress(view[m.start():])):
+                if self._leaks_plain(zlib.decompressobj(wbits=47).decompress(view[m.start():])):
                     return True
             except zlib.error:
-                pass  # 只是碰巧长得像 zlib 头
+                pass  # 只是碰巧长得像压缩数据的开头
         return False
+
+    def _leaks_plain(self, data: bytes) -> bool:
+        if self._seed in data or PEM_MARKER.search(data) or JWT.search(data):
+            return True
+        lower = data.lower()
+        # 去掉空白、引号、逗号和 0x，拆成多行的字符串和 C 数组也能搜到
+        joined = lower.translate(None, b" \t\r\n\"',\\")
+        return any(n in text for text in (lower, joined, joined.replace(b"0x", b"")) for n in self._needles)
 
 
 def git(*args: str, stdin: bytes | None = None) -> bytes:
@@ -165,21 +198,24 @@ def check_ignored() -> list[str]:
 
 
 def check_package(scanner: Scanner, package: Path) -> list[str]:
+    # 不用 tpk.py：它只校验包格式，这里要看每个文件的原始内容，包格式不合法也照样要搜
+    raw_name = package.name.encode("utf-8", "surrogateescape")
+    package_name = show(scanner, raw_name)
     try:
         raw = gzip.decompress(package.read_bytes())
         with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
             files = [(m.name, tar.extractfile(m).read()) for m in tar if m.isreg()]
     except (OSError, EOFError, zlib.error, tarfile.TarError):
-        raise CheckError(f"打不开安装包 {package.name}") from None
+        raise CheckError(f"打不开安装包 {package_name}") from None
     if not files:
-        raise CheckError(f"安装包 {package.name} 里没有文件")
-    problems = []
+        raise CheckError(f"安装包 {package_name} 里没有文件")
+    problems = [f"安装包：{package_name}"] if scanner.leaks(raw_name) else []
     for name, data in files:
         encoded = name.encode("utf-8", "surrogateescape")
-        if scanner.leaks(encoded) or scanner.leaks(data) or scanner.leaks_compressed(data):
-            problems.append(f"{package.name}：{show(scanner, encoded)}")
+        if scanner.leaks(encoded) or scanner.leaks(data):
+            problems.append(f"{package_name}：{show(scanner, encoded)}")
     if not problems and scanner.leaks(raw):  # 目录名、链接、包尾的多余数据等
-        problems.append(f"{package.name}：文件以外的部分")
+        problems.append(f"{package_name}：文件以外的部分")
     return problems
 
 
