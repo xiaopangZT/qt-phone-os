@@ -1,0 +1,5 @@
+singleton Theme 1.0 Theme.qml
+TopBar 1.0 TopBar.qml
+CurrentWeather 1.0 CurrentWeather.qml
+DetailCard 1.0 DetailCard.qml
+StatusView 1.0 StatusView.qml

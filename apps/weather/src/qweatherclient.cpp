@@ -1,0 +1,63 @@
+#include "qweatherclient.h"
+
+#include <QDebug>
+#include <QJsonDocument>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+
+QWeatherClient::QWeatherClient(const QString &credentialsDir, const QUrl &apiUrl, int timeoutMs)
+    : m_credentialsDir(credentialsDir), m_apiUrl(apiUrl), m_timeoutMs(timeoutMs)
+{
+}
+
+void QWeatherClient::get(const QString &path, const QUrlQuery &query, const QDateTime &now, const Callback &done)
+{
+    Credentials credentials;
+    const Credentials::State state = Credentials::load(m_credentialsDir, &credentials);
+    if (state != Credentials::Ok) {
+        done({ state == Credentials::Missing ? Result::MissingCredentials : Result::InvalidCredentials, {} });
+        return;
+    }
+    const QByteArray token = m_signer.token(credentials, now);
+    if (token.isEmpty()) {
+        done({ Result::InvalidCredentials, {} });
+        return;
+    }
+
+    QUrl url = m_apiUrl;
+    if (url.isEmpty()) {
+        url.setScheme(QStringLiteral("https"));
+        url.setHost(credentials.host);
+    }
+    url.setPath(path);
+    url.setQuery(query);
+    QNetworkRequest request(url);
+    request.setRawHeader("Authorization", "Bearer " + token);
+    // 不跟随跳转，JWT 不会被带到别的域名
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(m_timeoutMs);
+
+    QNetworkReply *reply = m_nam.get(request);
+    QObject::connect(reply, &QNetworkReply::finished, reply, [reply, done] {
+        reply->deleteLater();
+        done(toResult(reply));
+    });
+}
+
+QWeatherClient::Result QWeatherClient::toResult(QNetworkReply *reply)
+{
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+    if (status == 200 && reply->error() == QNetworkReply::NoError && doc.isObject())
+        return { Result::None, doc.object() };
+
+    qWarning("qweather: status %d, error %d, %s", status, int(reply->error()), qUtf8Printable(reply->url().path()));
+    switch (status) {
+    case 0: return { Result::Network, {} };
+    case 200: return { reply->error() == QNetworkReply::NoError ? Result::Service : Result::Network, {} };
+    case 401: return { Result::Unauthorized, {} };
+    case 403: return { Result::Forbidden, {} };
+    case 429: return { Result::RateLimited, {} };
+    default: return { Result::Service, {} };
+    }
+}
