@@ -217,7 +217,6 @@ private slots:
         row("没有风", "wind", QJsonValue(), "windScale", "--");
         row("未知天气代码用通用图标", "condition.code", "777", "conditionIcon", "999");
         row("未知代码仍显示描述", "condition.text", "火山灰", "condition", "火山灰");
-        row("城市当地日期", "validTime", "2026-12-25T21:15-10:00", "dateText", "12月25日 周五");
     }
 
     void convertsValues()
@@ -358,6 +357,46 @@ private slots:
         QCOMPARE(column(after, "date").first(), QString("12/28"));
     }
 
+    void localDateDoesNotDependOnTheDeviceTimeZone()
+    {
+        // 设备是 UTC 时区时，番禺已经是 27 日。还没有数据、请求失败时也要对
+        m_server->setRoute(kDailyPath, { 500, "" });
+        setNow("2026-12-26T20:00:00+00:00");
+        WeatherController c(config());
+        QCOMPARE(c.dateText(), QString("12月27日 周日"));
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QCOMPARE(c.dateText(), QString("12月27日 周日"));
+    }
+
+    void followsUtcOffsetChangesBetweenDays()
+    {
+        // 27 日起改用夏令时（+09:00），实时天气还是 26 日取的（+08:00）
+        QJsonObject body = dailyForecast();
+        for (int i = 1; i < 7; ++i) {
+            const QString date = QDate(2026, 12, 26).addDays(i).toString(Qt::ISODate);
+            body = replaced(body, QStringLiteral("days.%1.forecastStartTime").arg(i), date + "T00:00+09:00");
+        }
+        serveDaily(body);
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        setNow("2026-12-28T00:30:00+09:00");
+        QCOMPARE(c.dateText(), QString("12月28日 周一"));
+        QCOMPARE(column(c, "date").first(), QString("12/29"));
+    }
+
+    void dayWithoutConditionKeepsItsTemperatures()
+    {
+        QJsonObject body = replaced(dailyForecast(), "days.0.daytime", QJsonValue());
+        serveDaily(replaced(body, "days.1.nighttime", QJsonValue()));
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(c.high(), QString("14"));
+        QCOMPARE(c.sunrise(), QString("07:05"));
+        QCOMPARE(c.forecast().size(), 5);
+        QCOMPARE(column(c, "nightText").first(), QString("--"));
+        QCOMPARE(column(c, "nightIcon").first(), QString("999"));
+    }
+
     void polarNightHasNoSunriseOrSunset()
     {
         serve(replaced(currentWeather(), "validTime", "2026-12-26T12:00+01:00"));
@@ -412,6 +451,70 @@ private slots:
         QTRY_COMPARE(c.status(), WeatherController::Ready);
         QCOMPARE(c.background(), night ? WeatherController::Night : WeatherController::Clear);
         QCOMPARE(c.conditionIcon(), QString(night ? "150" : "100"));
+    }
+
+    void usesLocalSunTimesOfAForeignCity()
+    {
+        // 设备时间是 +08:00，城市是 +01:00，两者的日期和昼夜都不同
+        serve(replaced(replaced(currentWeather(), "validTime", "2026-12-26T10:00+01:00"), "condition.code", "100"));
+        QJsonObject body = readData("daily-polar-night.json");
+        body = replaced(body, "days.0.astro.sunrise", "2026-12-26T10:30+01:00");
+        body = replaced(body, "days.0.astro.sunset", "2026-12-26T14:00+01:00");
+        serveDaily(body);
+        setNow("2026-12-26T17:00:00+08:00");  // 当地 10:00
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(c.sunrise(), QString("10:30"));
+        QCOMPARE(c.sunset(), QString("14:00"));
+        QCOMPARE(c.background(), WeatherController::Night);
+        setNow("2026-12-26T20:00:00+08:00");  // 当地 13:00
+        QCOMPARE(c.background(), WeatherController::Clear);
+        setNow("2026-12-26T21:00:00+08:00");  // 当地 14:00
+        QCOMPARE(c.background(), WeatherController::Night);
+    }
+
+    void withoutSunTimesDayIsSixToSixLocalTime()
+    {
+        serve(replaced(replaced(currentWeather(), "validTime", "2026-12-26T05:00+01:00"), "condition.code", "100"));
+        serveDaily(readData("daily-polar-night.json"));
+        setNow("2026-12-26T12:00:00+08:00");  // 当地 5:00
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(c.background(), WeatherController::Night);
+        setNow("2026-12-26T21:00:00+08:00");  // 当地 14:00
+        QCOMPARE(c.background(), WeatherController::Clear);
+    }
+
+    void sunsetAfterMidnightKeepsTheDayBright()
+    {
+        // 极圈附近的夏天，和风把零点后的日落记在同一天，所以日落早于日出（南纬 65° 的真实数据）
+        serve(replaced(currentWeather(), "condition.code", "100"));
+        serveDaily(replaced(replaced(dailyForecast(), "days.0.astro.sunrise", "2026-12-26T02:09+08:00"),
+                            "days.0.astro.sunset", "2026-12-26T00:25+08:00"));
+        WeatherController c(config());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        const auto at = [&](const char *time) {
+            setNow((QByteArray("2026-12-26T") + time + "+08:00").constData());
+            return c.background();
+        };
+        QCOMPARE(at("00:10:00"), WeatherController::Clear);
+        QCOMPARE(at("00:25:00"), WeatherController::Night);
+        QCOMPARE(at("02:08:00"), WeatherController::Night);
+        QCOMPARE(at("02:09:00"), WeatherController::Clear);
+        QCOMPARE(at("23:50:00"), WeatherController::Clear);
+    }
+
+    void interfaceIsToldWhenTheSunSets()
+    {
+        setNow("2026-12-26T17:47:50+08:00");
+        WeatherConfig ticking = config();
+        ticking.tickMs = 20;
+        WeatherController c(ticking);
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QSignalSpy changed(&c, &WeatherController::changed);
+        setNow("2026-12-26T17:48:10+08:00");
+        QVERIFY(changed.wait(1000));
+        QCOMPARE(c.background(), WeatherController::Night);
     }
 
     void backgroundFollowsWeather_data()

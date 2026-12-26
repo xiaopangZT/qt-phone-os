@@ -6,8 +6,6 @@
 
 #include <cmath>
 
-static const QString kNoData = QStringLiteral("--");
-
 static QString windDirectionName(const QString &compass)
 {
     // 16 方位并成 8 方位：nne、ene 都算东北

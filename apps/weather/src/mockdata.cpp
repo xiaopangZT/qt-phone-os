@@ -1,5 +1,6 @@
 #include "mockdata.h"
 
+#include <QDebug>
 #include <QHash>
 #include <QJsonArray>
 
@@ -26,6 +27,8 @@ Scene find(const QString &name)
         { "snow_night", { "小雪", "400", -18.4, true } },
         { "long_text", { "大暴雨到特大暴雨", "317", 28.9, false } },
     };
+    if (!scenes.contains(name))
+        qWarning("weather: unknown mock scene, using sunny");
     return scenes.value(name, scenes.value(QStringLiteral("sunny")));
 }
 

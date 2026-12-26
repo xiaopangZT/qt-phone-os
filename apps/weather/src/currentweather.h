@@ -6,6 +6,9 @@
 #include <QString>
 #include <QStringList>
 
+// 没有数据时显示的文字
+inline const QString kNoData = QStringLiteral("--");
+
 // 实时天气，已转成界面显示的文字。缺少的次要数据显示“--”。
 struct CurrentWeather
 {

@@ -106,9 +106,11 @@ private:
     void onFinished();
     void show(const CurrentWeather &weather, const DailyForecast &daily);
     void fail(QWeatherClient::Result::Error error);
-    QDateTime localNow() const;  // 城市的当地时间
+    DailyForecast::Day today() const;  // 预报里城市当地的今天；没有时无效
+    QDate localDate() const;           // 城市的当地日期，与设备的时区无关
     bool isNight() const;
-    void tick();
+    void updateShownDay();
+    void onTick();
     void setStatus(Status status, const QString &message = QString());
 
     WeatherConfig m_config;

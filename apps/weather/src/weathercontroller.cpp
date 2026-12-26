@@ -14,17 +14,19 @@
 static const QString kCityName = QStringLiteral("广州番禺");
 static constexpr double kLatitude = 22.94;
 static constexpr double kLongitude = 113.36;
+static constexpr int kUtcOffsetSecs = 8 * 3600;  // 还没有数据时用
 
 // 早于这个时间说明系统还没有对时：TLS 和 JWT 都会失败，所以不发请求
 static const QDateTime kEarliestValidTime(QDate(2026, 12, 1), QTime(0, 0), Qt::UTC);
 
 static constexpr int kForecastDays = 5;
-static const QString kNoData = QStringLiteral("--");
 
 static QString chineseDate(const QDate &date, const QString &format)
 {
     return QLocale(QLocale::Chinese, QLocale::China).toString(date, format);
 }
+
+static QString clockTime(const QDateTime &time) { return time.isValid() ? time.toString(QStringLiteral("HH:mm")) : kNoData; }
 
 static QString degrees(double value) { return QString::number(std::lround(value)); }
 
@@ -52,32 +54,33 @@ WeatherController::WeatherController(WeatherConfig config, QObject *parent)
 {
     m_recheck.setSingleShot(true);
     connect(&m_recheck, &QTimer::timeout, this, &WeatherController::load);
-    connect(&m_tick, &QTimer::timeout, this, &WeatherController::tick);
+    connect(&m_tick, &QTimer::timeout, this, &WeatherController::onTick);
     m_tick.start(m_config.tickMs);
     load();
 }
 
 QString WeatherController::cityName() const { return kCityName; }
 
-QDateTime WeatherController::localNow() const
+DailyForecast::Day WeatherController::today() const { return m_daily.dayAt(m_config.now()); }
+
+QDate WeatherController::localDate() const
 {
-    const QDateTime now = m_config.now();
-    return hasWeather() ? now.toOffsetFromUtc(m_weather.utcOffsetSecs) : now;
+    const DailyForecast::Day day = today();
+    return day.isValid() ? day.date
+                         : m_config.now().toOffsetFromUtc(hasWeather() ? m_weather.utcOffsetSecs : kUtcOffsetSecs).date();
 }
 
 QString WeatherController::dateText() const
 {
-    const QDateTime now = localNow();
-    return now < kEarliestValidTime ? QString() : chineseDate(now.date(), QStringLiteral("M月d日 ddd"));
+    return m_config.now() < kEarliestValidTime ? QString() : chineseDate(localDate(), QStringLiteral("M月d日 ddd"));
 }
 
 bool WeatherController::isNight() const
 {
-    const QDateTime now = localNow();
-    const DailyForecast::Day today = m_daily.day(now.date());
-    if (today.sunrise.isValid() && today.sunset.isValid())
-        return now < today.sunrise || now >= today.sunset;
-    return now.time().hour() < 6 || now.time().hour() >= 18;
+    DailyForecast::Day day = today();
+    if (!day.isValid())
+        day.start = QDateTime(localDate(), QTime(0, 0), Qt::OffsetFromUTC, hasWeather() ? m_weather.utcOffsetSecs : kUtcOffsetSecs);
+    return day.isNightAt(m_config.now());
 }
 
 QString WeatherController::conditionIcon() const
@@ -102,31 +105,22 @@ WeatherController::Background WeatherController::background() const
 
 QString WeatherController::high() const
 {
-    const DailyForecast::Day today = m_daily.day(localNow().date());
-    return today.date.isValid() ? degrees(today.high) : kNoData;
+    const DailyForecast::Day day = today();
+    return day.isValid() ? degrees(day.high) : kNoData;
 }
 
 QString WeatherController::low() const
 {
-    const DailyForecast::Day today = m_daily.day(localNow().date());
-    return today.date.isValid() ? degrees(today.low) : kNoData;
+    const DailyForecast::Day day = today();
+    return day.isValid() ? degrees(day.low) : kNoData;
 }
 
-QString WeatherController::sunrise() const
-{
-    const QDateTime time = m_daily.day(localNow().date()).sunrise;
-    return time.isValid() ? time.toString(QStringLiteral("HH:mm")) : kNoData;
-}
-
-QString WeatherController::sunset() const
-{
-    const QDateTime time = m_daily.day(localNow().date()).sunset;
-    return time.isValid() ? time.toString(QStringLiteral("HH:mm")) : kNoData;
-}
+QString WeatherController::sunrise() const { return clockTime(today().sunrise); }
+QString WeatherController::sunset() const { return clockTime(today().sunset); }
 
 QVariantList WeatherController::forecast() const
 {
-    const QVector<DailyForecast::Day> days = m_daily.daysAfter(localNow().date(), kForecastDays);
+    const QVector<DailyForecast::Day> days = m_daily.daysAfter(localDate(), kForecastDays);
     if (days.isEmpty())
         return {};
     double lowest = days.first().low;
@@ -142,9 +136,9 @@ QVariantList WeatherController::forecast() const
         list.append(QVariantMap {
             { "weekday", chineseDate(d.date, QStringLiteral("ddd")) },
             { "date", d.date.toString(QStringLiteral("M/d")) },
-            { "dayText", d.daytime.text },
+            { "dayText", d.daytime.isValid() ? d.daytime.text : kNoData },
             { "dayIcon", d.daytime.icon(false) },
-            { "nightText", d.nighttime.text },
+            { "nightText", d.nighttime.isValid() ? d.nighttime.text : kNoData },
             { "nightIcon", d.nighttime.icon(true) },
             { "low", degrees(d.low) },
             { "high", degrees(d.high) },
@@ -157,11 +151,17 @@ QVariantList WeatherController::forecast() const
     return list;
 }
 
-void WeatherController::tick()
+void WeatherController::updateShownDay()
+{
+    m_shownDay = qMakePair(localDate(), isNight());
+    emit changed();
+}
+
+void WeatherController::onTick()
 {
     // 过了日出、日落或零点，界面要跟着变
-    if (qMakePair(localNow().date(), isNight()) != m_shownDay)
-        setStatus(m_status, m_message);
+    if (qMakePair(localDate(), isNight()) != m_shownDay)
+        updateShownDay();
 }
 
 void WeatherController::retry()
@@ -268,6 +268,5 @@ void WeatherController::setStatus(Status status, const QString &message)
 {
     m_status = status;
     m_message = message;
-    m_shownDay = qMakePair(localNow().date(), isNight());
-    emit changed();
+    updateShownDay();
 }
