@@ -26,7 +26,14 @@
 
 ## 和风密钥
 
-密钥不进仓库，也不进安装包。应用从 `<系统根目录>/config/weather/` 读取，用下面的命令放置，每个环境一次：
+密钥不进仓库，也不进安装包。先在本机的 `docs/app-specs/`（被 git 忽略）准备两个文件：
+
+| 文件 | 内容 |
+|---|---|
+| `ed25519-private.pem` | PEM 格式（PKCS#8）的 Ed25519 私钥，公钥上传到和风控制台 |
+| `qweather.txt` | 每行一个 `字段=值`，不加引号：`kid`（凭据 ID）、`sub`（项目 ID）、`host`（API Host，只写域名），可选 `iss`（开发者 ID） |
+
+应用从 `<系统根目录>/config/weather/` 读取，用下面的命令放置，每个环境一次：
 
 ```bash
 tools/weather-key.sh host   # 宿主机仿真
@@ -80,3 +87,7 @@ PHONE_APPENV_PHONE_WEATHER_MOCK=snow_night tools/run-host.sh --scale 0.6 --launc
 加上 `PHONE_APPENV_PHONE_WEATHER_PAGE=city` 会直接打开城市面板。
 
 设置环境变量 `PHONE_WEATHER_HOST`（经 Launcher 启动时写成 `PHONE_APPENV_PHONE_WEATHER_HOST`）可以改用假服务器，例如 `http://127.0.0.1:9123`。这时不会读取真实密钥，要在应用数据目录的 `test-credentials/` 里放一对测试用的 `ed25519-private.pem` 和 `qweather.txt`，缓存也单独存在 `test-data/` 里。
+
+## 资源占用
+
+2026-12-26 在板子上测得（1.0.0，真实数据，停在主界面）：内存 PSS 约 73 MB，其中应用独占的约 42 MB；空闲时 CPU 约 0.2%（单核）。

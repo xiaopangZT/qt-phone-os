@@ -1936,6 +1936,9 @@ private slots:
         QFETCH(bool, searched);
         WeatherController c(searchConfig());
         c.setSearchText(text);
+        // 磁盘慢时保存缓存会占住主线程，所以先等到请求发出，再确认没有多发
+        if (searched)
+            QTRY_COMPARE(searches().size(), 1);
         QTest::qWait(100);
         QCOMPARE(searches().size(), searched ? 1 : 0);
     }
@@ -2066,6 +2069,7 @@ private slots:
         c.selectCity(beian.id);
         c.setSearchText("beian");
         QCOMPARE(rows(c, "name"), QStringList { "北安" });
+        QTRY_COMPARE(requestsTo(kSearchPath).size(), before + 1);
         QTest::qWait(100);
         QCOMPARE(requestsTo(kSearchPath).size(), before + 1);  // 只有 beian 这次搜索
     }

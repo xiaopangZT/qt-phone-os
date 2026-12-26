@@ -34,7 +34,7 @@
 
 ## 编译
 
-依赖：CMake ≥ 3.16、支持 C++17 的编译器，以及 Qt 5.15 开发包（Core、Gui、Network、Qml、Quick、Test、Wayland Compositor、Virtual Keyboard）。宿主机构建还需要 QML 模块 `qml-module-qtquick-layouts` 和 `qml-module-qt-labs-folderlistmodel`（屏幕键盘用到它们）。
+依赖：CMake ≥ 3.16、支持 C++17 的编译器，以及 Qt 5.15 开发包（Core、Gui、Network、Qml、Quick、Test、Wayland Compositor、Virtual Keyboard）。宿主机构建还需要 QML 模块 `qml-module-qtquick-layouts` 和 `qml-module-qt-labs-folderlistmodel`（屏幕键盘用到它们）。天气应用还需要 `libssl-dev` 和 `libqt5sql5-sqlite`；它的密钥不在仓库里，放置方法见 [`apps/weather/README.md`](apps/weather/README.md)。
 
 ### 宿主机（x86_64，用于开发）
 
