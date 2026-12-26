@@ -18,7 +18,10 @@ find_package(Qt5 5.15 REQUIRED COMPONENTS Network Sql)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 add_library(weathercore STATIC
+  src/city.cpp src/city.h
+  src/citylistmodel.cpp src/citylistmodel.h
   src/citystore.cpp src/citystore.h
+  src/citytemperatures.cpp src/citytemperatures.h
   src/condition.cpp src/condition.h
   src/credentials.cpp src/credentials.h
   src/currentweather.cpp src/currentweather.h

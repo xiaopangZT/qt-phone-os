@@ -30,32 +30,51 @@ AppWindow {
                 y: 32
                 width: parent.width
                 height: 96
+                onSwitchCityClicked: cityPanel.shown = true
             }
-            CurrentWeather {
-                y: 128
-                width: parent.width
-                height: 316
-                visible: weather.hasWeather
-            }
-            DetailCard {
-                y: 444
-                width: parent.width
-                height: 192
-                visible: weather.hasWeather
-            }
-            ForecastCard {
-                y: 660
-                width: parent.width
-                height: 532
-                visible: weather.hasWeather
-            }
+            Item {
+                id: content
+                anchors.fill: parent
+                opacity: weather.switching ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: weather.switching ? Theme.fadeOut : Theme.fadeIn } }
 
-            StatusView {
-                y: 128
-                width: parent.width
-                height: parent.height - y
-                visible: !weather.hasWeather
+                CurrentWeather {
+                    y: 128
+                    width: parent.width
+                    height: 316
+                    visible: weather.hasWeather
+                }
+                DetailCard {
+                    y: 444
+                    width: parent.width
+                    height: 192
+                    visible: weather.hasWeather
+                }
+                ForecastCard {
+                    y: 660
+                    width: parent.width
+                    height: 532
+                    visible: weather.hasWeather
+                }
+
+                StatusView {
+                    y: 128
+                    width: parent.width
+                    height: parent.height - y
+                    visible: !weather.hasWeather
+                }
             }
         }
+    }
+
+    // 盖住全屏，和舞台用同样的缩放
+    CityPanel {
+        id: cityPanel
+        width: window.width / stage.factor
+        height: window.height / stage.factor
+        transformOrigin: Item.TopLeft
+        scale: stage.factor
+        bottomInset: window.bottomInset / stage.factor
+        shown: startPage === "city"
     }
 }

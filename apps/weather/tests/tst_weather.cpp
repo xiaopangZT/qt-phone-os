@@ -1,6 +1,7 @@
 #include "testhttpserver.h"
 #include "weathercontroller.h"
 
+#include <QAbstractItemModel>
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -17,6 +18,8 @@
 
 static const char *const kCurrentPath = "/weather/v1/current/22.94/113.36";
 static const char *const kDailyPath = "/weather/v1/daily/22.94/113.36";
+static const City kBeijing { "101010100", "北京", "Beijing", "北京", "北京市", "中国", 39.90, 116.41 };
+static const City kShanghai { "101020100", "上海", "Shanghai", "上海", "上海市", "中国", 31.23, 121.47 };
 static const char *const kKid = "TESTKID001";
 static const char *const kSub = "TESTSUB002";
 static const char *const kIss = "TESTISS003";
@@ -136,14 +139,26 @@ class TestWeather : public QObject
     }
 
     // 请求实时天气的那些请求。每次加载都会同时请求每日预报
-    QList<TestHttpServer::Request> currentRequests() const
+    QList<TestHttpServer::Request> currentRequests() const { return requestsTo(kCurrentPath); }
+    QList<TestHttpServer::Request> requestsTo(const QString &path) const
     {
         QList<TestHttpServer::Request> list;
         for (const auto &request : m_server->requests()) {
-            if (request.path == kCurrentPath)
+            if (request.path == path)
                 list.append(request);
         }
         return list;
+    }
+
+    // 除番禺外，请求实时天气的路径
+    QStringList listRequests() const
+    {
+        QStringList paths;
+        for (const auto &request : m_server->requests()) {
+            if (request.path.startsWith("/weather/v1/current/") && request.path != kCurrentPath)
+                paths << request.path;
+        }
+        return paths;
     }
 
     // 收到的第 index 个实时天气请求里的 JWT；验证签名后返回 {header, payload}
@@ -181,6 +196,27 @@ class TestWeather : public QObject
     }
     // 模拟断网：响应传到一半断开
     void takeServerDown() { m_server->setRoute(kCurrentPath, { 200, json(currentWeather()), 0 }); }
+
+    // 城市的天气，温度可以指定
+    static QString cityPath(const char *kind, const City &city)
+    {
+        return QStringLiteral("/weather/v1/%1/%2/%3").arg(kind).arg(city.latitude, 0, 'f', 2).arg(city.longitude, 0, 'f', 2);
+    }
+    void serveCity(const City &city, double temperature, int delayMs = 0)
+    {
+        m_server->setRoute(cityPath("current", city),
+                           { 200, json(replaced(currentWeather(), "temperature.value", temperature)), -1, delayMs });
+        m_server->setRoute(cityPath("daily", city), { 200, json(dailyForecast()), -1, delayMs });
+    }
+    // 城市列表里一列的内容
+    static QStringList rows(const WeatherController &c, const QByteArray &role)
+    {
+        const QAbstractItemModel *model = c.cities();
+        QStringList values;
+        for (int i = 0; i < model->rowCount(); ++i)
+            values << model->index(i, 0).data(model->roleNames().key(role)).toString();
+        return values;
+    }
     void setNow(const char *iso) { m_now = QDateTime::fromString(iso, Qt::ISODate); }
 
 private slots:
@@ -1274,6 +1310,474 @@ private slots:
         QCOMPARE(c.notice(), QString());
         QCOMPARE(loadsAfter(30 * 60 - 1), 0);
         QCOMPARE(loadsAfter(1), 1);
+    }
+
+    // ---- 城市列表和历史 ----
+
+    void listsHotCitiesOnFirstStart()
+    {
+        WeatherController c(cachedConfig());
+        QCOMPARE(c.cityName(), QString("广州番禺"));
+        QCOMPARE(rows(c, "name"), (QStringList { "北京", "上海", "广州", "深圳", "杭州", "成都", "重庆", "武汉", "西安", "南京" }));
+        QCOMPARE(rows(c, "section").count("热门城市"), 10);
+        QCOMPARE(rows(c, "region").mid(0, 3), (QStringList { "北京市", "上海市", "广东省" }));
+        QCOMPARE(rows(c, "current").count("false"), 10);  // 番禺不在列表里
+        QCOMPARE(rows(c, "removable").count("false"), 10);
+    }
+
+    void showsAndRemembersSelectedCity()
+    {
+        serveCity(kBeijing, -6);
+        {
+            WeatherController c(cachedConfig());
+            QTRY_COMPARE(c.status(), WeatherController::Ready);
+            c.selectCity(kBeijing.id);
+            QTRY_COMPARE(c.cityName(), QString("北京"));
+            QCOMPARE(c.status(), WeatherController::Ready);
+            QCOMPARE(c.temperature(), QString("-6"));
+            QCOMPARE(rows(c, "name").first(), QString("北京"));
+            QCOMPARE(rows(c, "current"), QStringList({ "true" }) + QVector<QString>(9, "false").toList());
+        }
+        WeatherController c(cachedConfig());
+        QCOMPARE(c.cityName(), QString("北京"));
+        QCOMPARE(c.temperature(), QString("-6"));  // 缓存也是这个城市的
+        QCOMPARE(rows(c, "current").first(), QString("true"));
+        const int before = m_server->requests().size();
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QVERIFY(m_server->requests().size() > before);
+        QCOMPARE(currentRequests().size(), 1);  // 没有再请求番禺
+    }
+
+    void historyIsMostRecentFirstWithoutDuplicates()
+    {
+        // 时钟不走，相当于在同一毫秒里连选
+        const QStringList expected { "上海", "南京", "北京", "广州", "深圳", "杭州", "成都", "重庆", "武汉", "西安" };
+        {
+            WeatherController c(cachedConfig());
+            for (const char *id : { "101010100", "101020100", "101190101", "101020100" })
+                c.selectCity(id);
+            QCOMPARE(rows(c, "name"), expected);
+            QCOMPARE(rows(c, "section").mid(0, 4), (QStringList { "历史城市", "历史城市", "历史城市", "热门城市" }));
+            QCOMPARE(rows(c, "removable").mid(0, 4), (QStringList { "true", "true", "true", "false" }));
+
+            m_now = m_now.addDays(-1);  // 对时把时钟往回拨，新选的仍在最前
+            c.selectCity("101280101");
+            QCOMPARE(rows(c, "name").first(), QString("广州"));
+            c.removeCity("101280101");
+        }
+        WeatherController c(cachedConfig());
+        QCOMPARE(rows(c, "name"), expected);
+    }
+
+    void keepsTwentyCitiesInHistory()
+    {
+        WeatherConfig many = cachedConfig();
+        many.hotCities.clear();
+        for (int i = 1; i <= 21; ++i) {
+            City city = kBeijing;
+            city.id = city.name = QString::number(i);
+            many.hotCities.append(city);
+        }
+        const auto history = [](const WeatherController &c) {
+            const QStringList sections = rows(c, "section");
+            return rows(c, "name").mid(0, sections.count("历史城市"));
+        };
+        QStringList expected;
+        {
+            WeatherController c(many);
+            for (int i = 1; i <= 21; ++i) {
+                c.selectCity(QString::number(i));
+                expected.prepend(QString::number(i));
+            }
+            expected.removeLast();
+            QCOMPARE(history(c), expected);
+            QCOMPARE(rows(c, "name").last(), QString("1"));  // 挤出去的回到热门城市
+        }
+        WeatherController c(many);
+        QCOMPARE(history(c), expected);
+    }
+
+    void removesCityFromHistory()
+    {
+        serveCity(kBeijing, -6);
+        WeatherController c(cachedConfig());
+        c.selectCity("101020100");
+        c.selectCity(kBeijing.id);
+        QTRY_COMPARE(c.cityName(), QString("北京"));
+
+        c.removeCity(kBeijing.id);  // 正在显示的城市
+        QCOMPARE(c.cityName(), QString("北京"));
+        QCOMPARE(c.temperature(), QString("-6"));
+        QCOMPARE(rows(c, "name").mid(0, 3), (QStringList { "上海", "北京", "广州" }));  // 回到热门城市
+        QCOMPARE(rows(c, "section").at(1), QString("热门城市"));
+        QCOMPARE(rows(c, "current").at(1), QString("true"));
+
+        c.removeCity("101280101");  // 热门城市删不掉
+        QCOMPARE(rows(c, "name").size(), 10);
+
+        WeatherController restarted(cachedConfig());
+        QCOMPARE(restarted.cityName(), QString("北京"));
+        QCOMPARE(rows(restarted, "section").count("历史城市"), 1);
+    }
+
+    void unusableSettingsFallBackToDefaultCity()
+    {
+        QVERIFY(QDir(m_tmp->path()).mkdir("data"));
+        write("data/settings.ini", "[city]\nid=1\nname=x\nlatitude=abc\n");
+        WeatherController c(cachedConfig());
+        QCOMPARE(c.cityName(), QString("广州番禺"));
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+    }
+
+    void citiesCanBeSelectedWithoutUsableDataDirectory()
+    {
+        write("data", "这里应该是目录");
+        serveCity(kBeijing, -6);
+        WeatherController c(cachedConfig());
+        c.selectCity(kBeijing.id);
+        QTRY_COMPARE(c.temperature(), QString("-6"));
+        QCOMPARE(rows(c, "section").first(), QString("历史城市"));
+    }
+
+    // ---- 切换城市 ----
+
+    void keepsOldCityUntilNewWeatherArrives()
+    {
+        serveCity(kBeijing, -6, 100);
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QVERIFY(!c.switching());
+
+        c.selectCity(kBeijing.id);
+        QVERIFY(c.switching());  // 界面据此淡出
+        QCOMPARE(rows(c, "current").first(), QString("true"));
+        // 城市名和天气始终是同一个城市的
+        QStringList shown;
+        connect(&c, &WeatherController::changed, &c, [&] { shown << c.cityName() + c.temperature(); });
+        QTRY_VERIFY(!c.switching());
+        QCOMPARE(c.status(), WeatherController::Ready);
+        QCOMPARE(shown.last(), QString("北京-6"));
+        shown.removeAll("北京-6");
+        shown.removeAll("广州番禺13");
+        QCOMPARE(shown, QStringList());
+    }
+
+    void slowSwitchFallsBackToCacheOrLoading()
+    {
+        serveCity(kBeijing, -6);
+        fillCache();
+        WeatherConfig impatient = cachedConfig();
+        impatient.switchWaitMs = 50;
+        {
+            WeatherController c(impatient);
+            c.selectCity(kBeijing.id);
+            QTRY_COMPARE(c.temperature(), QString("-6"));
+        }
+        serveCity(kBeijing, -7, 300);
+        serveCity(kShanghai, 8, 300);
+        m_server->setRoute(kCurrentPath, { 200, json(currentWeather()), -1, 300 });
+        WeatherController c(impatient);
+        c.selectCity(kShanghai.id);  // 没有缓存
+        QCOMPARE(c.cityName(), QString("北京"));
+        QTRY_VERIFY_WITH_TIMEOUT(!c.switching(), 200);
+        QCOMPARE(c.cityName(), QString("上海"));
+        QCOMPARE(c.status(), WeatherController::Loading);
+        QVERIFY(!c.hasWeather());
+        QVERIFY(c.forecast().isEmpty());
+
+        c.selectCity(kBeijing.id);  // 有缓存
+        QTRY_VERIFY_WITH_TIMEOUT(!c.switching(), 200);
+        QCOMPARE(c.cityName(), QString("北京"));
+        QCOMPARE(c.temperature(), QString("-6"));
+        QTRY_COMPARE(c.temperature(), QString("-7"));
+        QCOMPARE(c.status(), WeatherController::Ready);
+    }
+
+    void lastSelectedCityWins()
+    {
+        serveCity(kBeijing, -6, 150);
+        serveCity(kShanghai, 8, 20);
+        WeatherController c(cachedConfig());  // 番禺的响应也会晚到
+        QStringList names;
+        connect(&c, &WeatherController::changed, &c, [&] { names << c.cityName(); });
+        c.selectCity(kBeijing.id);
+        QTRY_VERIFY(m_server->unfinishedRequests() > 0);
+        c.selectCity(kShanghai.id);
+        QTRY_COMPARE(c.temperature(), QString("8"));
+        QTest::qWait(250);
+        QCOMPARE(c.cityName(), QString("上海"));
+        QCOMPARE(c.temperature(), QString("8"));
+        QVERIFY(!names.contains("北京"));
+
+        // 丢弃的响应也没有存成别的城市的缓存
+        WeatherController restarted(cachedConfig());
+        QCOMPARE(restarted.temperature(), QString("8"));
+    }
+
+    void switchingBackShowsTheOldCityAtOnce()
+    {
+        serveCity(kShanghai, 8);
+        serveCity(kBeijing, -6, 200);
+        WeatherController c(cachedConfig());
+        c.selectCity(kShanghai.id);
+        QTRY_COMPARE(c.temperature(), QString("8"));
+        c.selectCity(kBeijing.id);
+        c.selectCity(kShanghai.id);
+        QVERIFY(!c.switching());
+        QCOMPARE(c.temperature(), QString("8"));
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QTest::qWait(250);
+        QCOMPARE(c.cityName(), QString("上海"));
+    }
+
+    void failedSwitchShowsNewCityWithReason()
+    {
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        m_server->setRoute(cityPath("current", kBeijing), { 401, "" });
+        m_server->setRoute(cityPath("daily", kBeijing), { 401, "" });
+        c.selectCity(kBeijing.id);
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QVERIFY(!c.switching());
+        QCOMPARE(c.cityName(), QString("北京"));
+        QVERIFY(!c.hasWeather());
+        QCOMPARE(c.message(), QString("和风认证失败"));
+
+        // 换一个城市后，没有遗留的错误
+        serveCity(kShanghai, 8);
+        c.selectCity(kShanghai.id);
+        QTRY_COMPARE(c.temperature(), QString("8"));
+        QCOMPARE(c.message(), QString());
+        const auto requests = [&] { return requestsTo(cityPath("current", kShanghai)).size(); };
+        const int before = requests();
+        m_now = m_now.addSecs(30 * 60);
+        QTRY_COMPARE(requests(), before + 1);  // 恢复自动刷新
+    }
+
+    void switchingWhileWaitingForClockShowsCache()
+    {
+        serveCity(kBeijing, -6);
+        serveCity(kShanghai, 8);
+        WeatherController c(cachedConfig());
+        for (const City &city : { kBeijing, kShanghai }) {
+            c.selectCity(city.id);
+            QTRY_COMPARE(c.cityName(), city.name);
+        }
+        setNow("2017-08-04T23:00:00+08:00");
+        c.selectCity(kBeijing.id);
+        QCOMPARE(c.status(), WeatherController::WaitingForClock);
+        QVERIFY(!c.switching());
+        QCOMPARE(c.temperature(), QString("-6"));
+    }
+
+    void responseForOldCityIsDroppedEvenIfNothingNewIsRequested()
+    {
+        m_server->setRoute(kCurrentPath, { 200, json(currentWeather()), -1, 80 });
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(currentRequests().size(), 1);
+        setNow("2017-08-04T23:00:00+08:00");
+        c.selectCity(kBeijing.id);
+        QTest::qWait(150);
+        QCOMPARE(c.cityName(), QString("北京"));
+        QVERIFY(!c.hasWeather());
+    }
+
+    // ---- 列表温度 ----
+
+    void fetchesTemperaturesOfVisibleRowsOnly()
+    {
+        serveCity(kBeijing, -6);
+        serveCity(kShanghai, 8);
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        QTest::qWait(50);
+        QCOMPARE(listRequests(), QStringList());  // 面板没打开
+        QCOMPARE(rows(c, "temperature").count("--"), 10);
+
+        c.setVisibleRows(0, 1);
+        QTRY_COMPARE(rows(c, "temperature").mid(0, 3), (QStringList { "-6", "8", "--" }));
+        QCOMPARE(rows(c, "icon").mid(0, 3), (QStringList { "101", "101", "" }));
+        QCOMPARE(listRequests().size(), 2);
+        QCOMPARE(m_server->requests().size(), 4);  // 列表不请求每日预报
+        QCOMPARE(c.listAttributions(), QStringList { "https://developer.qweather.com/attribution.html" });
+    }
+
+    void fetchesAtMostFourTemperaturesAtOnce()
+    {
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        m_server->setFallback({ 200, json(currentWeather()), -1, 100 });
+        c.setVisibleRows(0, 9);
+        int most = 0;
+        QTRY_VERIFY((most = qMax(most, m_server->unfinishedRequests()), rows(c, "temperature").count("13") == 10));
+        QCOMPARE(most, 4);
+        QCOMPARE(listRequests().size(), 10);
+    }
+
+    void scrolledAwayRowsAreNotFetched()
+    {
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        m_server->setFallback({ 200, json(currentWeather()), -1, 50 });
+        c.setVisibleRows(0, 5);
+        QTRY_COMPARE(listRequests().size(), 4);
+        c.setVisibleRows(-1, -1);  // 面板关了，排队的不再请求，发出去的照常用
+        QTRY_COMPARE(rows(c, "temperature").count("13"), 4);
+        QTest::qWait(100);
+        QCOMPARE(listRequests().size(), 4);
+    }
+
+    void temperaturesAreCachedForHalfAnHour()
+    {
+        serveCity(kBeijing, -6);
+        {
+            WeatherController c(cachedConfig());
+            c.setVisibleRows(0, 0);
+            QTRY_COMPARE(rows(c, "temperature").first(), QString("-6"));
+            serveCity(kBeijing, -7);
+            m_now = m_now.addSecs(29 * 60);
+            c.setVisibleRows(-1, -1);
+            c.setVisibleRows(0, 0);
+            QTest::qWait(50);
+            QCOMPARE(listRequests().size(), 1);
+        }
+        // 重启后也还能用，过期后一直开着面板也会更新，更新前显示旧的
+        WeatherController c(cachedConfig());
+        c.setVisibleRows(0, 0);
+        QCOMPARE(rows(c, "temperature").first(), QString("-6"));
+        QTest::qWait(50);
+        QCOMPARE(listRequests().size(), 1);
+        m_now = m_now.addSecs(60);
+        QTRY_COMPARE(rows(c, "temperature").first(), QString("-7"));
+        QCOMPARE(listRequests().size(), 2);
+    }
+
+    void failedTemperatureDoesNotAffectOthers()
+    {
+        serveCity(kShanghai, 8);  // 北京返回 404
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        c.setVisibleRows(0, 1);
+        QTRY_COMPARE(rows(c, "temperature").mid(0, 2), (QStringList { "--", "8" }));
+        QCOMPARE(c.status(), WeatherController::Ready);
+        QTest::qWait(50);
+        QCOMPARE(listRequests().size(), 2);  // 不会马上反复请求
+
+        serveCity(kBeijing, -6);
+        m_now = m_now.addSecs(60);
+        QTRY_COMPARE(rows(c, "temperature").first(), QString("-6"));
+        QCOMPARE(listRequests().size(), 3);
+    }
+
+    void oldTemperaturesAreNotShown()
+    {
+        serveCity(kBeijing, -6);
+        WeatherController c(cachedConfig());
+        c.setVisibleRows(0, 0);
+        QTRY_COMPARE(rows(c, "temperature").first(), QString("-6"));
+        m_server->setRoute(cityPath("current", kBeijing), { 500, "" });
+        m_now = m_now.addSecs(60 * 60);
+        QTest::qWait(60);
+        QCOMPARE(rows(c, "temperature").first(), QString("-6"));
+        m_now = m_now.addSecs(1);  // 列表里不写更新时间，所以超过 1 小时就不显示了
+        QTRY_COMPARE(rows(c, "temperature").first(), QString("--"));
+    }
+
+    void temperaturesStopAfterAuthenticationFailure()
+    {
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        m_server->setFallback({ 401, "" });
+        c.setVisibleRows(0, 9);
+        QTRY_COMPARE(listRequests().size(), 4);  // 同时发出去的 4 个
+        for (int i = 0; i < 5; ++i) {
+            m_now = m_now.addSecs(5 * 60);
+            QTest::qWait(30);
+        }
+        QCOMPARE(listRequests().size(), 4);
+    }
+
+    void noTemperatureRequestsWhenCurrentCityFailedAuthentication()
+    {
+        m_server->setRoute(kCurrentPath, { 403, "" });
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        m_server->setFallback({ 200, json(currentWeather()) });
+        c.setVisibleRows(0, 9);
+        QTest::qWait(60);
+        QCOMPARE(listRequests(), QStringList());
+
+        serve(currentWeather());
+        c.retry();
+        QTRY_COMPARE(rows(c, "temperature").count("13"), 10);
+    }
+
+    void temperaturesWaitHalfAnHourWhenRateLimited()
+    {
+        WeatherController c(cachedConfig());
+        QTRY_COMPARE(c.status(), WeatherController::Ready);
+        m_server->setRoute(cityPath("current", kBeijing), { 429, "" });
+        m_server->setFallback({ 200, json(currentWeather()) });
+        c.setVisibleRows(0, 0);
+        QTRY_COMPARE(listRequests().size(), 1);
+        QTRY_COMPARE(m_server->unfinishedRequests(), 0);
+        QTest::qWait(30);
+        c.setVisibleRows(0, 3);
+        m_now = m_now.addSecs(29 * 60);
+        c.selectCity(kShanghai.id);  // 主界面请求成功，也不提前解除
+        QTRY_COMPARE(c.cityName(), QString("上海"));
+        QTest::qWait(60);
+        QCOMPARE(listRequests().size(), 2);
+        m_now = m_now.addSecs(60);
+        QTRY_COMPARE(rows(c, "temperature").mid(0, 4), (QStringList { "13", "--", "13", "13" }));
+    }
+
+    void currentCityRowSharesTheMainWeather()
+    {
+        serveCity(kBeijing, -6);
+        WeatherController c(cachedConfig());
+        c.selectCity(kBeijing.id);
+        QTRY_COMPARE(c.temperature(), QString("-6"));
+        QCOMPARE(rows(c, "temperature").first(), QString("-6"));
+        const int before = listRequests().size();
+        c.setVisibleRows(0, 0);
+        QTest::qWait(50);
+        QCOMPARE(listRequests().size(), before);
+    }
+
+    void listTemperatureIsNotEnoughToShowACity()
+    {
+        serveCity(kBeijing, -6);
+        WeatherController c(cachedConfig());
+        c.setVisibleRows(0, 0);
+        QTRY_COMPARE(rows(c, "temperature").first(), QString("-6"));
+        m_server->setRoute(cityPath("current", kBeijing), { 500, "" });
+        c.selectCity(kBeijing.id);
+        QTRY_COMPARE(c.status(), WeatherController::Failed);
+        QVERIFY(!c.hasWeather());  // 没有预报
+    }
+
+    void listIconsFollowLocalDayAndNight()
+    {
+        QVector<City> cities { kBeijing, kShanghai };
+        cities[1].utcOffsetSecs = 0;
+        serveCity(kBeijing, -6);
+        m_server->setRoute(cityPath("current", kShanghai),
+                           { 200, json(replaced(currentWeather(), "validTime", "2026-12-26T09:15+00:00")) });
+        setNow("2026-12-26T17:59:00+08:00");  // 伦敦时间 09:59
+        WeatherConfig two = cachedConfig();
+        two.hotCities = cities;
+        WeatherController c(two);
+        c.setVisibleRows(0, 1);
+        QTRY_COMPARE(rows(c, "icon"), (QStringList { "101", "101" }));
+        setNow("2026-12-26T18:00:00+08:00");
+        QTRY_COMPARE(rows(c, "icon"), (QStringList { "151", "101" }));
+
+        // 打开过的城市有日出日落（17:48），按它判断
+        setNow("2026-12-26T17:50:00+08:00");
+        c.selectCity(kBeijing.id);
+        QTRY_COMPARE(c.cityName(), QString("北京"));
+        QCOMPARE(rows(c, "icon").first(), QString("151"));
     }
 
     // ---- 密钥不得泄露 ----

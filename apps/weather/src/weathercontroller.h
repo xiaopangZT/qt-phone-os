@@ -1,6 +1,8 @@
 #pragma once
 
+#include "citylistmodel.h"
 #include "citystore.h"
+#include "citytemperatures.h"
 #include "currentweather.h"
 #include "dailyforecast.h"
 #include "qweatherclient.h"
@@ -19,18 +21,20 @@
 struct WeatherConfig
 {
     QString credentialsDir;  // ed25519-private.pem 和 qweather.txt 所在目录
-    QString dataDir;         // 天气缓存所在目录；空：不保存
+    QString dataDir;         // 保存当前城市、历史城市和天气缓存；空：不保存
     QUrl apiUrl;             // 空：https://<凭据里的 host>
     std::function<QDateTime()> now = [] { return QDateTime::currentDateTime(); };
     QString mockScene;       // 不为空时用内置的模拟数据，不读凭据也不发请求，见 mockdata.h
+    QVector<City> hotCities = City::popular();
     int requestTimeoutMs = 10 * 1000;
     int clockCheckMs = 5 * 1000;         // 等系统时间同步时，隔多久看一次
     int credentialsCheckMs = 30 * 1000;  // 凭据有问题时，隔多久看一次
+    int switchWaitMs = 1500;             // 切换城市时，等多久还没有新数据就先显示缓存
     int tickMs = 30 * 1000;              // 隔多久看一次有没有到刷新时间、昼夜和日期有没有变
 
     // 正式运行的配置：凭据在 <系统根目录>/config/weather，由 tools/weather-key.sh 放好。
     // fakeServer 不为空时改用这个地址，并且只读 <dataDir>/test-credentials：真实私钥不能用在假服务器上。
-    // 缓存在 dataDir 里，更新应用时保留（ADR 0005）；用假服务器时在 <dataDir>/test-data。
+    // 数据在 dataDir 里，更新应用时保留（ADR 0005）；用假服务器时在 <dataDir>/test-data。
     static WeatherConfig forApp(const QString &appDir, const QString &dataDir, const QString &fakeServer,
                                 const QString &mockScene = QString());
 };
@@ -44,6 +48,9 @@ class WeatherController : public QObject
     Q_PROPERTY(bool canRetry READ canRetry NOTIFY changed)
     Q_PROPERTY(QString notice READ notice NOTIFY changed)
     Q_PROPERTY(bool hasWeather READ hasWeather NOTIFY changed)
+    Q_PROPERTY(QAbstractItemModel *cities READ cities CONSTANT)
+    Q_PROPERTY(QStringList listAttributions READ listAttributions NOTIFY listAttributionsChanged)
+    Q_PROPERTY(bool switching READ switching NOTIFY changed)
     Q_PROPERTY(QString cityName READ cityName NOTIFY changed)
     Q_PROPERTY(QString dateText READ dateText NOTIFY changed)
     Q_PROPERTY(QString updatedText READ updatedText NOTIFY changed)
@@ -84,7 +91,12 @@ public:
     QString notice() const;
 
     bool hasWeather() const { return m_weather.isValid(); }
-    QString cityName() const;
+    // 历史城市和热门城市，每行：cityId、name、region、section、current、removable、temperature、icon
+    QAbstractItemModel *cities() const { return m_cityList; }
+    QStringList listAttributions() const { return m_temperatures.attributions(); }  // 列表温度的来源标注
+    // 选了新城市，界面上还是原来城市的天气。这时淡出，变回 false 时淡入
+    bool switching() const { return m_city.id != m_shownCity.id; }
+    QString cityName() const { return m_shownCity.name; }
     QString dateText() const;  // 城市当地日期，如“12月25日 周五”；系统时间不对时为空
     // 如“更新于 20:45”，不是今天更新的带上日期。数据没超过 1 小时、没有数据时为空；系统时间不对时总是显示
     QString updatedText() const;
@@ -106,14 +118,28 @@ public:
     QStringList attributions() const { return m_attributions; }  // 按原样显示（和风的要求）
 
     Q_INVOKABLE void retry();
+    // 切换到列表里的城市，并记入历史城市
+    Q_INVOKABLE void selectCity(const QString &cityId);
+    // 从历史城市里删除。正在显示的城市删除后照常显示
+    Q_INVOKABLE void removeCity(const QString &cityId);
+
+    // 界面上能看到列表的哪几行，只请求这些行的温度。面板关闭时传 -1、-1
+    Q_INVOKABLE void setVisibleRows(int first, int last);
 
 signals:
     void changed();
+    void listAttributionsChanged();
 
 private:
     void load();
-    void fetch(const char *kind, QUrlQuery query, QWeatherClient::Result *result);
+    void startOver();  // 用户重试或换了城市：清掉之前的错误，重试间隔从最短的开始
+    void fetch(const char *kind, const QUrlQuery &query, QWeatherClient::Result *result);
     void onFinished();
+    void updateCityList();
+    void updateVisibleCities();
+    City savedCity() const;
+    void saveCity() const;
+    void showCache();  // 显示当前城市的缓存；没有缓存时清空
     bool show(const CityStore::Weather &weather);  // 数据不能用时返回 false，界面不变
     void fail(QWeatherClient::Result::Error error);
     QDateTime displayTime() const;     // 当前时间；系统时间不对时用数据的获取时间
@@ -134,7 +160,13 @@ private:
     WeatherConfig m_config;
     QWeatherClient m_client;
     CityStore m_store;
+    CityTemperatures m_temperatures;
+    CityListModel *const m_cityList;
+    QPair<int, int> m_visibleRows { -1, -1 };
+    City m_city;       // 用户选的当前城市
+    City m_shownCity;  // 界面上的天气属于哪个城市；切换时，新数据到达前还是原来的
     QTimer m_recheck;
+    QTimer m_switchWait;
     QDateTime m_lastLoad;  // 上一次开始请求的时间
     QDateTime m_nextLoad;  // 下一次自动请求的时间；无效：没有安排
     bool m_onlyManualRetry = false;  // 认证失败
@@ -143,6 +175,7 @@ private:
     QString m_message;
     // 实时天气和每日预报同时请求，都成功才显示
     int m_pending = 0;
+    int m_loadId = 0;  // 每次加载加 1，用来丢弃旧请求的响应
     QWeatherClient::Result m_currentResult;
     QWeatherClient::Result m_dailyResult;
     CurrentWeather m_weather;

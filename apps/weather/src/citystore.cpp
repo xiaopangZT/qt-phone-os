@@ -9,10 +9,20 @@
 #include <QUuid>
 
 #include <algorithm>
-#include <limits>
 
 static const QString kCurrent = QStringLiteral("current");
 static const QString kDaily = QStringLiteral("daily");
+static constexpr int kMaxHistory = 20;
+static const QString kInMemory = QStringLiteral(":memory:");
+
+static const char *const kSchema[] = {
+    "CREATE TABLE IF NOT EXISTS history_city ("
+    "id TEXT PRIMARY KEY, name TEXT NOT NULL, name_en TEXT, adm2 TEXT, adm1 TEXT, country TEXT, "
+    "lat REAL NOT NULL, lon REAL NOT NULL, utc_offset INTEGER NOT NULL, selected_at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS weather_cache ("
+    "city_id TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, fetched_at INTEGER NOT NULL, "
+    "PRIMARY KEY (city_id, kind))",
+};
 
 // SQLite 的错误码
 static constexpr int kSqliteCorrupt = 11;
@@ -23,18 +33,22 @@ CityStore::CityStore(const QString &dataDir)
     : m_connection(QUuid::createUuid().toString())
 {
     QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connection);
-    if (dataDir.isEmpty())
-        return;
+    if (dataDir.isEmpty() || !openFile(dataDir))
+        open(kInMemory);
+}
+
+bool CityStore::openFile(const QString &dataDir)
+{
     QDir().mkpath(dataDir);
     const QString path = QDir(dataDir).filePath(QStringLiteral("weather.db"));
-    if (open(path) != Broken)
-        return;
+    const OpenResult result = open(path);
+    if (result != Broken)
+        return result == Opened;
     qWarning("weather: database is broken, rebuilding");
     const QString backup = path + QStringLiteral(".bak");
     QFile::remove(backup);  // 只留最近一份
     QFile::remove(path + QStringLiteral("-journal"));  // 不能让旧库的日志用到新库上
-    if (QFile::rename(path, backup))
-        open(path);
+    return QFile::rename(path, backup) && open(path) == Opened;
 }
 
 CityStore::~CityStore()
@@ -57,10 +71,8 @@ CityStore::OpenResult CityStore::open(const QString &path)
         if (query.exec(QStringLiteral("PRAGMA quick_check")) && query.next()) {
             intact = query.value(0).toString() == QLatin1String("ok");
             query.finish();
-            if (intact
-                && query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS weather_cache ("
-                                             "city_id TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, "
-                                             "fetched_at INTEGER NOT NULL, PRIMARY KEY (city_id, kind))")))
+            const auto create = [&query](const char *sql) { return query.exec(QLatin1String(sql)); };
+            if (intact && std::all_of(std::begin(kSchema), std::end(kSchema), create))
                 return Opened;
         }
         error = query.lastError();
@@ -76,48 +88,110 @@ CityStore::OpenResult CityStore::open(const QString &path)
     return Unavailable;
 }
 
+QVector<City> CityStore::history() const
+{
+    QVector<City> cities;
+    QSqlQuery query(database());
+    query.exec(QStringLiteral("SELECT id, name, name_en, adm2, adm1, country, lat, lon, utc_offset FROM history_city "
+                              "ORDER BY selected_at DESC"));
+    while (query.next()) {
+        const auto text = [&query](int column) { return query.value(column).toString(); };
+        cities.append({ text(0), text(1), text(2), text(3), text(4), text(5), query.value(6).toDouble(), query.value(7).toDouble(),
+                        query.value(8).toInt() });
+    }
+    return cities;
+}
+
+void CityStore::addToHistory(const City &city, const QDateTime &selectedAt)
+{
+    QSqlDatabase db = database();
+    db.transaction();
+    QSqlQuery query(db);
+    // 同一毫秒里连选，或者时钟往回拨了，也要比已有的都新
+    query.prepare(QStringLiteral("INSERT OR REPLACE INTO history_city "
+                                 "(id, name, name_en, adm2, adm1, country, lat, lon, utc_offset, selected_at) "
+                                 "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, MAX(?, COALESCE(MAX(selected_at) + 1, 0)) FROM history_city"));
+    for (const QVariant &value : { QVariant(city.id), QVariant(city.name), QVariant(city.nameEn), QVariant(city.adm2),
+                                   QVariant(city.adm1), QVariant(city.country), QVariant(city.latitude), QVariant(city.longitude),
+                                   QVariant(city.utcOffsetSecs), QVariant(selectedAt.toMSecsSinceEpoch()) })
+        query.addBindValue(value);
+    bool ok = query.exec();
+    query.prepare(QStringLiteral("DELETE FROM history_city WHERE id NOT IN "
+                                 "(SELECT id FROM history_city ORDER BY selected_at DESC LIMIT ?)"));
+    query.addBindValue(kMaxHistory);
+    ok = ok && query.exec();
+    commit(ok, query);
+}
+
+void CityStore::removeFromHistory(const QString &cityId)
+{
+    QSqlQuery query(database());
+    query.prepare(QStringLiteral("DELETE FROM history_city WHERE id = ?"));
+    query.addBindValue(cityId);
+    if (!query.exec())
+        qWarning("weather: cannot remove city: %s", qUtf8Printable(query.lastError().text()));
+}
+
+void CityStore::pruneWeather(const QStringList &cityIdsToKeep)
+{
+    QSqlQuery query(database());
+    const QStringList marks = QVector<QString>(cityIdsToKeep.size(), QStringLiteral("?")).toList();
+    query.prepare(QStringLiteral("DELETE FROM weather_cache WHERE city_id NOT IN (%1)").arg(marks.join(QLatin1Char(','))));
+    for (const QString &id : cityIdsToKeep)
+        query.addBindValue(id);
+    if (!query.exec())
+        qWarning("weather: cannot prune cache: %s", qUtf8Printable(query.lastError().text()));
+}
+
+// 前面的语句都成功时提交，否则撤销
+void CityStore::commit(bool ok, const QSqlQuery &query)
+{
+    QSqlDatabase db = database();
+    if (ok && db.commit())
+        return;
+    const QSqlError error = query.lastError().isValid() ? query.lastError() : db.lastError();
+    qWarning("weather: cannot save: %s", qUtf8Printable(error.text()));
+    db.rollback();
+}
+
 CityStore::Weather CityStore::weather(const QString &cityId) const
 {
-    if (!database().isOpen())
-        return {};
     QSqlQuery query(database());
     query.prepare(QStringLiteral("SELECT kind, body, fetched_at FROM weather_cache WHERE city_id = ?"));
     query.addBindValue(cityId);
     query.exec();
     Weather w;
-    qint64 fetchedAt = std::numeric_limits<qint64>::max();
     while (query.next()) {
         const QJsonObject body = QJsonDocument::fromJson(query.value(1).toByteArray()).object();
-        (query.value(0).toString() == kCurrent ? w.current : w.daily) = body;
-        fetchedAt = std::min(fetchedAt, query.value(2).toLongLong());
+        const QDateTime fetchedAt = QDateTime::fromMSecsSinceEpoch(query.value(2).toLongLong());
+        if (query.value(0).toString() == kCurrent) {
+            w.current = body;
+            w.currentAt = fetchedAt;
+        } else {
+            w.daily = body;
+            w.dailyAt = fetchedAt;
+        }
     }
-    if (w.current.isEmpty() || w.daily.isEmpty())
-        return {};
-    w.fetchedAt = QDateTime::fromMSecsSinceEpoch(fetchedAt);
     return w;
 }
 
 void CityStore::saveWeather(const QString &cityId, const Weather &weather)
 {
     QSqlDatabase db = database();
-    if (!db.isOpen())
-        return;
     // 两份一起保存，不会一份新一份旧
     bool ok = db.transaction();
     QSqlQuery query(db);
     query.prepare(QStringLiteral("INSERT OR REPLACE INTO weather_cache (city_id, kind, body, fetched_at) VALUES (?, ?, ?, ?)"));
-    for (const QString &kind : { kCurrent, kDaily }) {
-        const QJsonObject &body = kind == kCurrent ? weather.current : weather.daily;
+    const auto save = [&](const QString &kind, const QJsonObject &body, const QDateTime &fetchedAt) {
+        if (body.isEmpty())
+            return;
         query.addBindValue(cityId);
         query.addBindValue(kind);
         query.addBindValue(QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact)));
-        query.addBindValue(weather.fetchedAt.toMSecsSinceEpoch());
+        query.addBindValue(fetchedAt.toMSecsSinceEpoch());
         ok = ok && query.exec();
-    }
-    ok = ok && db.commit();
-    if (!ok) {
-        const QSqlError error = query.lastError().isValid() ? query.lastError() : db.lastError();
-        qWarning("weather: cannot save cache: %s", qUtf8Printable(error.text()));
-        db.rollback();
-    }
+    };
+    save(kCurrent, weather.current, weather.currentAt);
+    save(kDaily, weather.daily, weather.dailyAt);
+    commit(ok, query);
 }

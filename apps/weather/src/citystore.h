@@ -1,34 +1,51 @@
 #pragma once
 
+#include "city.h"
+
 #include <QDateTime>
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
+#include <QVector>
 
 class QSqlDatabase;
+class QSqlQuery;
 
-// 应用数据目录里的 weather.db（SQLite）。目前只有天气缓存。
-// 数据库损坏时改名成 weather.db.bak，再建一个新的；还是用不了时照常运行，只是不保存。
+// 应用数据目录里的 weather.db（SQLite）：历史城市和天气缓存。
+// 数据库损坏时改名成 weather.db.bak，再建一个新的；还是用不了时改用内存里的，照常运行，只是退出后不保留。
 class CityStore
 {
 public:
+    // 和风的原始响应和获取时间。只有列表温度的城市没有每日预报
     struct Weather
     {
-        QJsonObject current;  // 和风的原始响应
+        QJsonObject current;
+        QDateTime currentAt;
         QJsonObject daily;
-        QDateTime fetchedAt;  // 没有缓存时无效
+        QDateTime dailyAt;
+
+        bool isComplete() const { return !current.isEmpty() && !daily.isEmpty(); }
+        QDateTime fetchedAt() const { return qMin(currentAt, dailyAt); }
     };
 
-    explicit CityStore(const QString &dataDir);  // 空：不保存
+    explicit CityStore(const QString &dataDir);  // 空：只存在内存里
     ~CityStore();
     CityStore(const CityStore &) = delete;
     CityStore &operator=(const CityStore &) = delete;
 
+    QVector<City> history() const;  // 最近选的在最前
+    void addToHistory(const City &city, const QDateTime &selectedAt);  // 排到最前；最多留 20 个
+    void removeFromHistory(const QString &cityId);
+
     Weather weather(const QString &cityId) const;
-    void saveWeather(const QString &cityId, const Weather &weather);
+    void saveWeather(const QString &cityId, const Weather &weather);  // 空的部分保持原样
+    void pruneWeather(const QStringList &cityIdsToKeep);
 
 private:
     enum OpenResult { Opened, Broken, Unavailable };
     OpenResult open(const QString &path);
+    bool openFile(const QString &dataDir);
+    void commit(bool ok, const QSqlQuery &query);
     QSqlDatabase database() const;
 
     const QString m_connection;

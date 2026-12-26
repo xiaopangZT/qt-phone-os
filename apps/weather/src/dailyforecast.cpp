@@ -26,6 +26,14 @@ DailyForecast::Day DailyForecast::dayAt(const QDateTime &time) const
     return {};
 }
 
+bool DailyForecast::isNightAt(const QDateTime &time, int utcOffsetSecs) const
+{
+    Day day = dayAt(time);
+    if (!day.isValid())
+        day.start = time.toOffsetFromUtc(utcOffsetSecs);
+    return day.isNightAt(time);
+}
+
 QVector<DailyForecast::Day> DailyForecast::daysAfter(const QDate &date, int count) const
 {
     QVector<Day> result;

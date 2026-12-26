@@ -30,6 +30,8 @@ struct DailyForecast
 
     bool isValid() const { return !days.isEmpty(); }
     Day dayAt(const QDateTime &time) const;  // time 所在的那一天；没有时返回无效的
+    // 没有 time 那一天的预报时，按时区偏移和 6:00–18:00 判断
+    bool isNightAt(const QDateTime &time, int utcOffsetSecs) const;
     QVector<Day> daysAfter(const QDate &date, int count) const;
 
     static DailyForecast fromJson(const QJsonObject &o);

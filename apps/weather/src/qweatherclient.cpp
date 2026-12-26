@@ -46,6 +46,16 @@ void QWeatherClient::get(const QString &path, const QUrlQuery &query, const QDat
     });
 }
 
+void QWeatherClient::getWeather(const char *kind, const City &city, QUrlQuery query, const QDateTime &now, const Callback &done)
+{
+    // 经纬度最多两位小数
+    const QString path = QStringLiteral("/weather/v1/%1/%2/%3").arg(QLatin1String(kind))
+                             .arg(city.latitude, 0, 'f', 2).arg(city.longitude, 0, 'f', 2);
+    query.addQueryItem(QStringLiteral("localTime"), QStringLiteral("true"));
+    query.addQueryItem(QStringLiteral("lang"), QStringLiteral("zh"));
+    get(path, query, now, done);
+}
+
 QWeatherClient::Result QWeatherClient::toResult(QNetworkReply *reply)
 {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();

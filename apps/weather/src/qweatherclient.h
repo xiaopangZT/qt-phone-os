@@ -1,5 +1,6 @@
 #pragma once
 
+#include "city.h"
 #include "jwtsigner.h"
 
 #include <QDateTime>
@@ -37,6 +38,9 @@ public:
 
     // 凭据有问题时立即回调，不发请求。对象销毁后不再回调。
     void get(const QString &path, const QUrlQuery &query, const QDateTime &now, const Callback &done);
+
+    // 实时天气（kind 是 "current"）或每日预报（"daily"），时间是城市当地的
+    void getWeather(const char *kind, const City &city, QUrlQuery query, const QDateTime &now, const Callback &done);
 
 private:
     static Result toResult(QNetworkReply *reply);

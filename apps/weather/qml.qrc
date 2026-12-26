@@ -3,12 +3,15 @@
         <file>main.qml</file>
         <file>qml/qmldir</file>
         <file>qml/Background.qml</file>
+        <file>qml/CityPanel.qml</file>
+        <file>qml/CityRow.qml</file>
         <file>qml/CurrentWeather.qml</file>
         <file>qml/DetailCard.qml</file>
         <file>qml/ForecastCard.qml</file>
         <file>qml/StatusView.qml</file>
         <file>qml/Theme.qml</file>
         <file>qml/TopBar.qml</file>
+        <file>icons/check.svg</file>
         <file>icons/circle-alert.svg</file>
         <file>icons/compass.svg</file>
         <file>icons/droplets.svg</file>

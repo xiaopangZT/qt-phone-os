@@ -1,6 +1,8 @@
 # 天气
 
-显示当前城市的实时天气和未来 5 天预报，数据来自和风天气 v1 接口。目前只有默认城市（广州番禺）。
+显示当前城市的实时天气和未来 5 天预报，数据来自和风天气 v1 接口。可以在城市面板里切换城市，第一次启动是广州番禺。
+
+“当前城市、历史城市、热门城市”的含义见仓库根目录的 `GLOSSARY.md`。
 
 ## 目录
 
@@ -8,7 +10,9 @@
 |---|---|
 | `src/weathercontroller.*` | `WeatherController`：唯一给界面用的 C++ 对象，也是唯一的测试接缝 |
 | `src/qweatherclient.*` | 发请求：JWT 认证，不跟随跳转，日志只写状态码和路径 |
-| `src/citystore.*` | 数据目录里的 `weather.db`（SQLite），目前只有天气缓存 |
+| `src/citystore.*` | 数据目录里的 `weather.db`（SQLite）：历史城市和天气缓存。当前城市在 `settings.ini` |
+| `src/city.*` | 城市资料和内置的热门城市 |
+| `src/citylistmodel.*`、`src/citytemperatures.*` | 城市面板的列表；列表里的温度 |
 | `src/jwtsigner.*`、`src/credentials.*` | 签发 JWT（Ed25519，libcrypto）、读取凭据 |
 | `src/currentweather.*`、`src/dailyforecast.*`、`src/condition.*` | 解析实时天气、每日预报、天气代码（图标和背景的分类） |
 | `src/mockdata.*` | 内置的模拟数据 |
@@ -48,6 +52,13 @@ tools/weather-key.sh tspi   # 板子
 - 手动重试后，自动重试重新从 1 分钟开始。
 - 数据库损坏时改名成 `weather.db.bak`（只留最近一份），再建一个新的。磁盘满或目录不能写时照常显示天气，只是不保存。
 
+## 切换城市
+
+- 选了新城市后，界面淡出，但数据仍是原来城市的（`WeatherController::switching`），新数据到达后一起换掉。1.5 秒还没到就先显示缓存，没有缓存时显示加载中。旧城市的响应会丢弃。
+- 列表温度每个城市单独请求，只请求看得见的行，最多同时 4 个，30 分钟内不重复。失败的行显示“--”，1 分钟后再试；超过 1 小时的旧温度也显示“--”。
+- 列表请求遇到 401、403 后不再请求，直到主界面请求成功；遇到 429 停 30 分钟。
+- 数据目录用不了时，历史城市和缓存只存在内存里。
+
 ## 调试
 
 看界面用模拟数据，不需要密钥和网络。场景有 `sunny`、`cloudy`、`rain`、`snow`、`haze`、`night`、`rain_night`、`snow_night`、`long_text`（最长的天气文字）：
@@ -55,5 +66,7 @@ tools/weather-key.sh tspi   # 板子
 ```bash
 PHONE_APPENV_PHONE_WEATHER_MOCK=snow_night tools/run-host.sh --scale 0.6 --launch com.xpang.weather --screenshot /tmp/shot.png
 ```
+
+加上 `PHONE_APPENV_PHONE_WEATHER_PAGE=city` 会直接打开城市面板。
 
 设置环境变量 `PHONE_WEATHER_HOST`（经 Launcher 启动时写成 `PHONE_APPENV_PHONE_WEATHER_HOST`）可以改用假服务器，例如 `http://127.0.0.1:9123`。这时不会读取真实密钥，要在应用数据目录的 `test-credentials/` 里放一对测试用的 `ed25519-private.pem` 和 `qweather.txt`，缓存也单独存在 `test-data/` 里。

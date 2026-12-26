@@ -28,7 +28,7 @@
 | Ionicons 7.4.0：wifi、volume-low、volume-high、sunny、refresh、information-circle-outline、lock-closed、chevron-back、chevron-forward | `apps/settings/icons/`（除 `signal-*.svg` 以外的 SVG） | <https://ionic.io/ionicons>，取自 npm 包 `ionicons@7.4.0` 的 `dist/svg/`；只改了颜色和尺寸，部分改了文件名 | MIT，全文在 `apps/settings/icons/IONICONS-LICENSE` |
 | Lucide 1.96.0：mic、settings、wifi、wifi-off、x、chevron-left、refresh-cw、audio-lines、rotate-cw、circle-alert、zap | `apps/assistant/icons/` | <https://lucide.dev>，取自 npm 包 `lucide-static@1.96.0`；只把线条颜色改成白色 | ISC，部分图标源自 Feather（MIT），全文在 `apps/assistant/icons/LUCIDE-LICENSE` |
 | QWeather Icons 1.8.0：和风天气代码 1xx、3xx、4xx、5xx、9xx 的实心版 | `apps/weather/icons/weather/` | <https://github.com/qwd/Icons>，取自 npm 包 `qweather-icons@1.8.0` 的 `icons/*-fill.svg`；只把颜色改成白色，文件名去掉 `-fill` | MIT，全文在 `apps/weather/icons/weather/QWEATHER-ICONS-LICENSE` |
-| Lucide 1.96.0：map-pin、compass、wind、droplets、sunrise、sunset、circle-alert | `apps/weather/icons/` | <https://lucide.dev>，取自 npm 包 `lucide-static@1.96.0`；只把线条颜色改成白色 | ISC，部分图标源自 Feather（MIT），全文在 `apps/weather/icons/LUCIDE-LICENSE` |
+| Lucide 1.96.0：map-pin、compass、wind、droplets、sunrise、sunset、circle-alert、check | `apps/weather/icons/` | <https://lucide.dev>，取自 npm 包 `lucide-static@1.96.0`；只把线条颜色改成白色 | ISC，部分图标源自 Feather（MIT），全文在 `apps/weather/icons/LUCIDE-LICENSE` |
 | Inter 4.1：Regular、SemiBold | `apps/assistant/fonts/` | <https://github.com/rsms/inter/releases/tag/v4.1> 的 `extras/ttf/`，未修改 | SIL OFL 1.1，全文在 `apps/assistant/fonts/INTER-LICENSE.txt` |
 
 ## 不进仓库的素材

@@ -40,6 +40,7 @@ public:
     }
 
     void setRoute(const QString &path, const Route &route) { m_routes.insert(path, route); }
+    void setFallback(const Route &route) { m_fallback = route; }  // 没有预设的路径用它；默认 404
     const QList<Request> &requests() const { return m_requests; }
     int unfinishedRequests() const { return m_unfinished; }  // 收到了请求，连接还没断开
     QUrl url(const QString &path) const
@@ -61,7 +62,7 @@ private:
             m_requests.append(request);
             ++m_unfinished;
             connect(s, &QObject::destroyed, this, [this] { --m_unfinished; });
-            const Route r = m_routes.value(request.path, Route { 404, "not found", -1 });
+            const Route r = m_routes.value(request.path, m_fallback);
             if (r.delayMs > 0)
                 QTimer::singleShot(r.delayMs, s, [s, r] { respond(s, r); });
             else
@@ -103,6 +104,7 @@ private:
     int m_unfinished = 0;
     QTcpServer m_server;
     QHash<QString, Route> m_routes;
+    Route m_fallback { 404, "not found" };
     QList<Request> m_requests;
     QHash<QTcpSocket *, QByteArray> m_pending;
 };
