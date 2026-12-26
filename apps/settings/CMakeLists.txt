@@ -13,7 +13,7 @@ if(NOT TARGET phonesdk)
   add_subdirectory(${PHONE_SDK_DIR} phonesdk)
 endif()
 
-set(SETTINGS_VERSION 1.0.0)
+set(SETTINGS_VERSION 1.0.1)
 
 # 直接访问系统能力（ADR 0010），依赖板子根文件系统里的这三个库
 # 宿主机：apt install libwpa-client-dev libpulse-dev libasound2-dev
@@ -60,7 +60,7 @@ phone_add_app(settings
   ID com.xpang.settings
   NAME "设置"
   VERSION ${SETTINGS_VERSION}
-  VERSION_CODE 1
+  VERSION_CODE 2
   ICON ${CMAKE_CURRENT_SOURCE_DIR}/icon.png
   DESCRIPTION "WLAN、声音和显示设置")
 

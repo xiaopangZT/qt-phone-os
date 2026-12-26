@@ -44,8 +44,8 @@ target_link_libraries(weather PRIVATE weathercore)
 phone_add_app(weather
   ID com.xpang.weather
   NAME "天气"
-  VERSION 1.0.0
-  VERSION_CODE 1
+  VERSION 1.0.1
+  VERSION_CODE 2
   ICON ${CMAKE_CURRENT_SOURCE_DIR}/icon.png
   DESCRIPTION "实时天气和未来五天预报")
 
